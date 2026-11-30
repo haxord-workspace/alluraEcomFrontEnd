@@ -23,7 +23,7 @@ import { MyReviewsAccountTab } from '../components/reviews/MyReviewsAccountTab';
 import { OrderCardReviewSwap } from '../components/reviews/OrderCardReviewSwap';
 import { formatUserFacingStatus } from '../utils/userFacingText';
 import { ItemVariantMeta } from '../components/common/ItemVariantMeta';
-import { AddressSlipButton } from '../components/common/AddressSlipButton';
+// import { AddressSlipButton } from '../components/common/AddressSlipButton';
 import { canDownloadInvoice } from '../utils/addressSlipEligibility';
 
 export const AccountPage: React.FC = () => {
@@ -278,7 +278,8 @@ export const AccountPage: React.FC = () => {
                       </button>
                     )}
 
-                    <AddressSlipButton order={recentOrder} variant="detail" />
+                    {/* Address slip download button (temporarily commented out) */}
+                    {/* <AddressSlipButton order={recentOrder} variant="detail" /> */}
                   </div>
                 </div>
               </div>

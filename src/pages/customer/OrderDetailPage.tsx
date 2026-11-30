@@ -19,7 +19,7 @@ import { useShop } from '../../context/ShopContext';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { InvoiceModal } from '../../components/common/InvoiceModal';
 import { Modal } from '../../components/common/Modal';
-import { AddressSlipButton } from '../../components/common/AddressSlipButton';
+// import { AddressSlipButton } from '../../components/common/AddressSlipButton';
 import { canDownloadInvoice } from '../../utils/addressSlipEligibility';
 import { ItemVariantMeta } from '../../components/common/ItemVariantMeta';
 import { OrderDetailSkeleton } from '../../components/ui/OrderDetailSkeleton';
@@ -221,7 +221,8 @@ export const OrderDetailPage: React.FC = () => {
               </button>
             )}
 
-            <AddressSlipButton order={order} variant="detail" />
+            {/* Address slip download button (temporarily commented out) */}
+            {/* <AddressSlipButton order={order} variant="detail" /> */}
 
             {needsPayment && (
               <button
@@ -366,7 +367,7 @@ export const OrderDetailPage: React.FC = () => {
                   <>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-sans text-allura-muted pt-2">
                       <div className="min-w-0">
-                        <p className="text-[10px] uppercase font-bold tracking-wider text-allura-muted/70">Waybill (AWB)</p>
+                        <p className="text-[10px] uppercase font-bold tracking-wider text-allura-muted/70">Tracking Number</p>
                         <div className="flex items-center gap-2 mt-0.5">
                           <p className="font-mono text-sm font-bold text-allura-text break-all">
                             {order.tracking.awb}
@@ -375,8 +376,8 @@ export const OrderDetailPage: React.FC = () => {
                             type="button"
                             onClick={() => copyAwb(order.tracking!.awb)}
                             className="shrink-0 p-1 rounded-lg text-allura-muted hover:text-allura-goldDark hover:bg-allura-bgSecondary transition-colors"
-                            aria-label="Copy AWB number"
-                            title="Copy AWB number"
+                            aria-label="Copy tracking number"
+                            title="Copy tracking number"
                           >
                             {isAwbCopied ? <Check size={14} className="text-emerald-700" /> : <Copy size={14} />}
                           </button>

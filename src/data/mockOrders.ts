@@ -118,7 +118,7 @@ export const mockOrdersData: Order[] = [
       {
         timestamp: '10 Sep 2026, 07:30 PM',
         user: 'Delhivery Logistics',
-        action: 'Manifest generated & AWB assigned (DLHV894719283IN)',
+        action: 'Manifest generated & Tracking Number assigned (DLHV894719283IN)',
       },
     ],
   },
