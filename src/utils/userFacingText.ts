@@ -49,6 +49,17 @@ export const USER_FACING_CODES: Record<string, string> = {
   IN_TRANSIT: 'In transit',
   FAILED_DELIVERY: 'Delivery attempt failed',
 
+  // Couriers / Carriers
+  DTDC: 'DTDC',
+  DHL: 'DHL',
+  UPS: 'UPS',
+  USPS: 'USPS',
+  BLUEDART: 'Blue Dart',
+  BLUE_DART: 'Blue Dart',
+  DELHIVERY: 'Delhivery',
+  EKART: 'Ekart',
+  FEDEX: 'FedEx',
+
   // Return Statuses
   REQUESTED: 'Return requested',
   APPROVED: 'Return approved',

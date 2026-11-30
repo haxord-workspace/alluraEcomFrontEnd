@@ -323,14 +323,17 @@ const buildMilestones = (history: any[], currentRaw: string): TrackingMilestone[
   );
   // Newest first, as the tracking timeline expects
   return sorted.reverse().map((h, i) => {
-    const base = h?.note || h?.reason || '';
-    // Each SHIPPED entry carries its own courier/AWB (a correction re-sends SHIPPED
+    const rawBase = h?.note || h?.reason || '';
+    const base = rawBase
+      .replace(/\bAWB\b/g, 'Tracking No.')
+      .replace(/\bWaybill\b/gi, 'Tracking Number');
+    // Each SHIPPED entry carries its own courier/Tracking No. (a correction re-sends SHIPPED
     // with new values, so earlier entries keep showing what was true at that time)
     const isShippedEntry = toBackendStatus(h?.status || h?.to || '') === 'SHIPPED';
     const entryCourier = h?.shippingCarrier || h?.courier;
     const entryAwb = h?.trackingNumber || h?.awbNumber;
     const trackingBits = isShippedEntry
-      ? [entryCourier, entryAwb ? `AWB ${entryAwb}` : ''].filter(Boolean).join(' · ')
+      ? [entryCourier, entryAwb ? `Tracking No. ${entryAwb}` : ''].filter(Boolean).join(' · ')
       : '';
     return {
       status: prettyStatus(h?.status || h?.to),
@@ -354,8 +357,27 @@ export const mapOrder = (raw: any): Order => {
   const shipment = raw?.shipment || raw?.shipping || raw?.tracking || {};
   const history: any[] = raw?.statusHistory || raw?.history || raw?.timeline || [];
 
-  const trackingNumber = shipment?.trackingNumber || raw?.trackingNumber || shipment?.awb;
-  const carrier = shipment?.carrier || shipment?.shippingCarrier || raw?.shippingCarrier;
+  const trackingNumber =
+    shipment?.trackingNumber ||
+    raw?.trackingNumber ||
+    shipment?.awb ||
+    raw?.awb ||
+    shipment?.trackingId ||
+    raw?.trackingId;
+  const carrier =
+    shipment?.shippingCarrier ||
+    raw?.shippingCarrier ||
+    shipment?.carrier ||
+    raw?.carrier ||
+    shipment?.deliveryPartnerCode ||
+    raw?.deliveryPartnerCode;
+  const deliveryPartnerCode =
+    shipment?.deliveryPartnerCode ||
+    raw?.deliveryPartnerCode ||
+    carrier;
+  const trackingUrl =
+    shipment?.trackingUrl ||
+    raw?.trackingUrl;
 
   const name =
     customerRaw?.displayName ||
@@ -407,15 +429,22 @@ export const mapOrder = (raw: any): Order => {
     cancelReason: raw?.cancelReason,
     cancelNote: raw?.cancelNote,
     paymentId: raw?.paymentId || (typeof raw?.payment === 'string' ? raw.payment : raw?.payment?._id || raw?.payment?.id) || undefined,
+    shippingCarrier: carrier || undefined,
+    deliveryPartnerCode: deliveryPartnerCode || undefined,
+    trackingNumber: trackingNumber || undefined,
+    trackingUrl: trackingUrl || undefined,
     tracking:
-      trackingNumber || carrier || history.length
+      trackingNumber || carrier || history.length || trackingUrl
         ? {
             awb: trackingNumber || '',
+            trackingNumber: trackingNumber || '',
             courier: carrier || '',
+            shippingCarrier: carrier || '',
+            deliveryPartnerCode: deliveryPartnerCode || '',
             courierService: shipment?.service || '',
             estimatedDelivery: formatDate(shipment?.estimatedDelivery || raw?.estimatedDelivery) || '',
             currentStatus: prettyStatus(rawStatus),
-            trackingUrl: shipment?.trackingUrl,
+            trackingUrl: trackingUrl || undefined,
             milestones: buildMilestones(history, rawStatus),
           }
         : undefined,

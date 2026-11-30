@@ -9,7 +9,7 @@ import { OrderCardReviewSwap } from '../../components/reviews/OrderCardReviewSwa
 import { formatUserFacingStatus, formatUserFacingPaymentStatus } from '../../utils/userFacingText';
 import { ItemVariantMeta } from '../../components/common/ItemVariantMeta';
 import { getExchangeEligibility } from '../../utils/exchangeEligibility';
-import { AddressSlipButton } from '../../components/common/AddressSlipButton';
+// import { AddressSlipButton } from '../../components/common/AddressSlipButton';
 import { canDownloadInvoice } from '../../utils/addressSlipEligibility';
 import type { Order } from '../../types';
 
@@ -186,7 +186,7 @@ export const AccountOrdersPage: React.FC = () => {
                           <span>Preparing your order</span>
                         ) : order.tracking?.awb ? (
                           <>
-                            Courier: <strong>{order.tracking.courier || '—'}</strong> (AWB:{' '}
+                            Courier: <strong>{order.tracking.courier || '—'}</strong> (Tracking No.:{' '}
                             <strong className="font-mono">{order.tracking.awb}</strong>)
                           </>
                         ) : (
@@ -233,7 +233,8 @@ export const AccountOrdersPage: React.FC = () => {
                         </button>
                       )}
 
-                      <AddressSlipButton order={order} variant="list" />
+                      {/* Address slip download button (temporarily commented out) */}
+                      {/* <AddressSlipButton order={order} variant="list" /> */}
 
                       {canRequestExchange(order) && (
                         <Link

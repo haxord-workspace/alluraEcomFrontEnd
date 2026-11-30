@@ -497,18 +497,18 @@ export const HomepageExperiencePage: React.FC = () => {
         </div>
 
         {/* Global Header Actions */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:gap-3 lg:w-auto lg:flex-nowrap">
           {/* Delete Section */}
           {canDelete && (
             <button
               type="button"
               disabled={isDeleting || isSaving}
               onClick={() => setIsDeleteModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-sans font-medium border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors disabled:opacity-50"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-200 px-3 py-2.5 text-[11px] font-sans font-medium text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 sm:flex-none sm:px-3.5 sm:text-xs"
               title="Delete Section"
             >
-              <Trash2 size={15} />
-              <span className="hidden sm:inline">Delete</span>
+              <Trash2 size={15} className="shrink-0" />
+              <span>Delete</span>
             </button>
           )}
 
@@ -518,7 +518,7 @@ export const HomepageExperiencePage: React.FC = () => {
               type="button"
               disabled={isPublishing || isSaving}
               onClick={handleTogglePublish}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-heading font-bold uppercase tracking-wider transition-all shadow-xs disabled:opacity-50 ${
+              className={`inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 py-2.5 text-[11px] font-heading font-bold uppercase tracking-wider shadow-xs transition-all disabled:opacity-50 sm:flex-none sm:px-4 sm:text-xs ${
                 section.isActive
                   ? 'bg-amber-100 text-amber-900 hover:bg-amber-200 border border-amber-300/80'
                   : 'bg-emerald-700 text-white hover:bg-emerald-800'
@@ -526,17 +526,17 @@ export const HomepageExperiencePage: React.FC = () => {
             >
               {isPublishing ? (
                 <>
-                  <Loader2 size={15} className="animate-spin" />
+                  <Loader2 size={15} className="shrink-0 animate-spin" />
                   <span>Processing...</span>
                 </>
               ) : section.isActive ? (
                 <>
-                  <EyeOff size={15} />
+                  <EyeOff size={15} className="shrink-0" />
                   <span>Unpublish</span>
                 </>
               ) : (
                 <>
-                  <Globe size={15} />
+                  <Globe size={15} className="shrink-0" />
                   <span>Publish Live</span>
                 </>
               )}
@@ -548,16 +548,16 @@ export const HomepageExperiencePage: React.FC = () => {
             type="button"
             disabled={!isDirty || !canEdit || isSaving}
             onClick={handleSaveChanges}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-heading font-bold uppercase tracking-wider bg-[#561C08] hover:bg-[#3D1406] text-white shadow-md transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="inline-flex flex-1 basis-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#561C08] px-3 py-2.5 text-[11px] font-heading font-bold uppercase tracking-wider text-white shadow-md transition-all duration-200 hover:bg-[#3D1406] disabled:cursor-not-allowed disabled:opacity-40 sm:basis-auto sm:flex-none sm:px-5 sm:text-xs"
           >
             {isSaving ? (
               <>
-                <Loader2 size={15} className="animate-spin" />
+                <Loader2 size={15} className="shrink-0 animate-spin" />
                 <span>Saving...</span>
               </>
             ) : (
               <>
-                <Save size={15} />
+                <Save size={15} className="shrink-0" />
                 <span>Save Changes</span>
               </>
             )}

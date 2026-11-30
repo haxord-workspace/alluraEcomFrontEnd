@@ -179,7 +179,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const isAdminRoute = useLocation().pathname.startsWith('/admin');
   useEffect(() => {
     if (isAdminRoute && !isAdminAuthenticated) {
-      dispatch(fetchAdminProfile());
+      dispatch(fetchAdminProfile(undefined));
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdminRoute]);
