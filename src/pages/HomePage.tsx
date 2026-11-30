@@ -590,10 +590,15 @@ export const HomePage: React.FC = () => {
               {/* Render categories twice for seamless infinite loop */}
               {[...categories, ...categories].map((cat, idx) => {
                 const imageUrl = typeof cat.image === 'string' ? cat.image : cat.image?.url;
+                const categoryTarget = cat.slug
+                  ? `/category/${cat.slug}`
+                  : cat.id
+                  ? `/category/${cat.id}`
+                  : `/shop?category=${encodeURIComponent(cat.name)}`;
                 return (
                   <Link
-                    key={`${cat.id}-${idx}`}
-                    to={`/shop?category=${encodeURIComponent(cat.name)}`}
+                    key={`${cat.slug || cat.id}-${idx}`}
+                    to={categoryTarget}
                     className="flex-shrink-0 w-[calc((100vw_-_4.5rem)_/_3)] sm:w-[200px] md:w-[225px] lg:w-[235px] group flex flex-col items-center text-center focus:outline-none select-none transition-transform duration-300 hover:-translate-y-1"
                   >
                     {/* Arched Portal Image Frame */}
@@ -626,22 +631,11 @@ export const HomePage: React.FC = () => {
                       <h3 className="font-heading text-xs sm:text-sm font-bold tracking-[0.16em] uppercase text-stone-900 group-hover:text-[#561C08] transition-colors truncate max-md:whitespace-normal max-md:line-clamp-2 max-md:text-[11px] max-md:font-semibold max-md:tracking-[0.08em] max-md:leading-[1.25]">
                         {cat.name}
                       </h3>
-                      <p className="text-[11px] sm:text-xs text-stone-500 font-sans tracking-normal font-normal truncate">
-                        {(() => {
-                          const lower = (cat.name || '').toLowerCase().trim();
-                          if (lower.includes('bridal') || lower.includes('wedding')) return 'For your big day';
-                          if (lower.includes('festive') || lower.includes('celebration')) return 'Celebrate in style';
-                          if (lower.includes('party') || lower.includes('glam')) return 'Make a statement';
-                          if (lower.includes('modest') || lower.includes('abaya') || lower.includes('hijab')) return 'Graceful silhouettes';
-                          if (lower.includes('ethnic') || lower.includes('tradition')) return 'Tradition reimagined';
-                          if (lower.includes('saree') || lower.includes('sari')) return 'Timeless elegance';
-                          if (lower.includes('lehenga') || lower.includes('lahanga')) return 'Regal bridal flares';
-                          if (lower.includes('anarkali') || lower.includes('kurta')) return 'Artisanal embroidery';
-                          if (lower.includes('gown') || lower.includes('dress')) return 'Contemporary couture';
-                          if (lower.includes('silk')) return 'Pure handwoven weaves';
-                          return 'Curated atelier wear';
-                        })()}
-                      </p>
+                      {cat.description ? (
+                        <p className="text-[11px] sm:text-xs text-stone-500 font-sans tracking-normal font-normal truncate">
+                          {cat.description}
+                        </p>
+                      ) : null}
                     </div>
                   </Link>
                 );
