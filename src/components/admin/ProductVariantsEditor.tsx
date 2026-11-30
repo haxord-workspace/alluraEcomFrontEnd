@@ -19,7 +19,7 @@ import {
 import { SIZE_PRESETS, colorHex, encodeColor, decodeColor } from '../../data/colorPalette';
 import { validateImageFile, compressImage, createThumbnail } from '../../utils/imageUpload';
 import { uploadImages } from '../../service/uploadService';
-import { ColorPickerPopover, COLOR_PICKER_PORTAL_ATTR } from './ColorPicker';
+import { ColorPickerPopover, COLOR_PICKER_PORTAL_ATTR, SuggestedColorGrid } from './ColorPicker';
 import type { PickedColor } from './ColorPicker';
 
 export interface VariantRow {
@@ -321,9 +321,11 @@ export const ProductVariantsEditor: React.FC<ProductVariantsEditorProps> = ({
 
   const addPickedColor = ({ name, hex }: PickedColor) => {
     const encoded = encodeColor(name || 'Custom Colour', hex);
-    const isDuplicateHex = hex && pickedColors.some(c => decodeColor(c).hex?.toUpperCase() === hex.toUpperCase());
-    if (isDuplicateHex) return;
-    setPickedColors([...pickedColors, encoded]);
+    setPickedColors(prev => {
+      const isDuplicateHex = hex && prev.some(c => decodeColor(c).hex?.toUpperCase() === hex.toUpperCase());
+      if (isDuplicateHex) return prev;
+      return [...prev, encoded];
+    });
   };
 
   const editPickedColor = (oldValue: string, { name, hex }: PickedColor) => {
@@ -332,6 +334,15 @@ export const ProductVariantsEditor: React.FC<ProductVariantsEditorProps> = ({
   };
 
   const removePickedColor = (value: string) => setPickedColors(pickedColors.filter(c => c !== value));
+
+  // Suggested-grid click: add the colour if it isn't picked yet, or deselect (remove) it if it already is
+  const toggleSuggestedColor = ({ name, hex }: PickedColor) => {
+    setPickedColors(prev => {
+      const existingValue = prev.find(c => decodeColor(c).hex?.toUpperCase() === hex.toUpperCase());
+      if (existingValue) return prev.filter(c => c !== existingValue);
+      return [...prev, encodeColor(name || 'Custom Colour', hex)];
+    });
+  };
 
   const addCustomSize = () => {
     const name = customSize.trim();
@@ -597,13 +608,13 @@ export const ProductVariantsEditor: React.FC<ProductVariantsEditorProps> = ({
             )}
           </div>
 
-          {pickedColors.length === 0 ? (
-            <div className="p-3 border border-dashed border-stone-300 rounded-lg text-center bg-white/60">
-              <p className="text-[11px] text-stone-400">
-                No colours added yet. Pick any colour visually or enter its HEX code below.
-              </p>
-            </div>
-          ) : (
+          {pickedColors.length === 0 && (
+            <p className="text-[11px] text-stone-400 mb-2">
+              No colours added yet. Pick a suggested fashion colour below, or add a custom one.
+            </p>
+          )}
+
+          {pickedColors.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mb-2">
               {pickedColors.map(c => {
                 const decoded = decodeColor(c);
@@ -641,16 +652,26 @@ export const ProductVariantsEditor: React.FC<ProductVariantsEditorProps> = ({
             </div>
           )}
 
+          {/* Suggested fashion colours — always visible so adding colours doesn't need a popover */}
+          <div className="p-2.5 rounded-lg border border-stone-200 bg-white/70 mb-2">
+            <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-stone-400 mb-1.5">
+              <Sparkles size={10} className="text-amber-600" /> Suggested fashion colours
+            </p>
+            <SuggestedColorGrid existingHexes={pickedColorHexes} onSelect={toggleSuggestedColor} toggle columns={6} maxHeightClass="max-h-64" />
+          </div>
+
           <ColorPickerPopover
             existingHexes={pickedColorHexes}
             onApply={addPickedColor}
+            showSuggestedTab={false}
+            title="Add a custom colour"
             trigger={open => (
               <button
                 type="button"
                 onClick={open}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-stone-300 hover:border-stone-600 bg-white text-xs font-semibold text-stone-700 transition-colors"
               >
-                <Plus size={13} /> Add Colour
+                <Plus size={13} /> Custom Colour (HEX / Visual Picker)
               </button>
             )}
           />

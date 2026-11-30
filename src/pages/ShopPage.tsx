@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { useSearchParams, useParams } from 'react-router-dom';
+import { useSearchParams, useParams, useNavigate } from 'react-router-dom';
 import { SlidersHorizontal, ArrowUpDown, Check, RotateCcw, Sparkles, ArrowRight, ChevronDown } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { useAdmin } from '../context/AdminContext';
@@ -42,8 +42,8 @@ const getBackendSortValue = (sort: string): string => {
 const IN_STOCK_AVAILABILITY = 'IN_STOCK';
 
 const PAGE_SIZE = 8;
-const PRICE_MIN = 3000;
-const PRICE_MAX = 25000; // slider max = "no price limit"
+const PRICE_MIN = 1999;
+const PRICE_MAX = 75000; // slider max = "no price limit"
 const PRICE_DEBOUNCE_MS = 400;
 const SIZE_OPTIONS = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
 const SORT_VALUES = new Set<string>(['featured', 'newest', 'price_asc', 'price_desc', 'rating', 'price-asc', 'price-desc']);
@@ -61,6 +61,7 @@ const parseMaxPriceParam = (raw: string | null): number => {
 };
 
 export const ShopPage: React.FC = () => {
+  const navigate = useNavigate();
   const { slug: categorySlug } = useParams<{ slug?: string }>();
   const { categories, isLoadingProducts } = useShop();
   const { banners } = useAdmin();
@@ -383,15 +384,15 @@ export const ShopPage: React.FC = () => {
   const activeShopBanner = useMemo(() => {
     const activeBanners = (banners || []).filter(
       b => (b.status?.toLowerCase() === 'active' || b.status === 'Active' || (b as any).isActive === true) &&
-           Boolean(b.desktopImage)
+        Boolean(b.desktopImage)
     );
 
     if (selectedCategory && selectedCategory !== 'All') {
       const catBanner = activeBanners.find(
-        b => b.placement === 'CATEGORY_BANNER' && 
-             (b.title?.toLowerCase().includes(selectedCategory.toLowerCase()) || 
-              b.headline?.toLowerCase().includes(selectedCategory.toLowerCase()) ||
-              b.targetUrl?.toLowerCase().includes(encodeURIComponent(selectedCategory.toLowerCase())))
+        b => b.placement === 'CATEGORY_BANNER' &&
+          (b.title?.toLowerCase().includes(selectedCategory.toLowerCase()) ||
+            b.headline?.toLowerCase().includes(selectedCategory.toLowerCase()) ||
+            b.targetUrl?.toLowerCase().includes(encodeURIComponent(selectedCategory.toLowerCase())))
       );
       if (catBanner) return catBanner;
     }
@@ -403,14 +404,64 @@ export const ShopPage: React.FC = () => {
   const [isSortSheetOpen, setIsSortSheetOpen] = useState(false);
 
   useEffect(() => {
-    if (catParam) setSelectedCategory(catParam);
+    if (catParam) {
+      if (catParam === 'All') {
+        setSelectedCategory('All');
+      } else {
+        const found = categories.find(
+          c =>
+            c.slug?.toLowerCase() === catParam.toLowerCase() ||
+            c.name.toLowerCase() === catParam.toLowerCase() ||
+            c.id === catParam
+        );
+        if (found) {
+          setSelectedCategory(found.name);
+        } else {
+          setSelectedCategory(catParam);
+        }
+      }
+    }
     if (colParam) setSelectedCollection(colParam);
-  }, [catParam, colParam]);
+  }, [catParam, colParam, categories]);
 
   const categoryOptions = ['All', ...categories.map(c => c.name)];
   const sizes = SIZE_OPTIONS;
   // TODO(backend): colour filter UI is hidden because GET /products/search has no colour param.
   // Re-enable once the backend supports e.g. `colors=Ivory,Rose`.
+
+  const isCategorySelected = useCallback(
+    (catName: string) => {
+      if (selectedCategory === catName) return true;
+      if (catName === 'All') return selectedCategory === 'All' || !selectedCategory;
+      const found = categories.find(
+        c =>
+          c.slug?.toLowerCase() === selectedCategory.toLowerCase() ||
+          c.name.toLowerCase() === selectedCategory.toLowerCase() ||
+          c.id === selectedCategory
+      );
+      return found?.name === catName;
+    },
+    [selectedCategory, categories]
+  );
+
+  const handleSelectCategory = useCallback(
+    (catName: string) => {
+      setSelectedCategory(catName);
+      if (categorySlug) {
+        if (catName === 'All') {
+          navigate('/shop', { replace: true });
+        } else {
+          const found = categories.find(c => c.name.toLowerCase() === catName.toLowerCase());
+          if (found?.slug) {
+            navigate(`/category/${found.slug}`, { replace: true });
+          } else {
+            navigate(`/shop?category=${encodeURIComponent(catName)}`, { replace: true });
+          }
+        }
+      }
+    },
+    [categorySlug, categories, navigate]
+  );
 
   const handleSizeToggle = (size: string) => {
     const next = selectedSizes.includes(size)
@@ -424,7 +475,11 @@ export const ShopPage: React.FC = () => {
     setSelectedCollection('All');
     setPriceDraft(PRICE_MAX);
     setInStockOnly(false);
-    setSearchParams({}, { replace: true });
+    if (categorySlug) {
+      navigate('/shop', { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
   };
 
   const hasActiveFilters =
@@ -467,12 +522,11 @@ export const ShopPage: React.FC = () => {
         {categoryOptions.map(cat => (
           <button
             key={cat}
-            onClick={() => setSelectedCategory(cat)}
-            className={`px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full text-xs font-sans font-medium whitespace-nowrap transition-all duration-200 ${
-              selectedCategory === cat
-                ? 'bg-allura-darkBrown text-allura-card border border-allura-darkBrown shadow-xs'
-                : 'bg-allura-card text-allura-text border border-allura-border hover:border-allura-gold'
-            }`}
+            onClick={() => handleSelectCategory(cat)}
+            className={`px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full text-xs font-sans font-medium whitespace-nowrap transition-all duration-200 ${isCategorySelected(cat)
+              ? 'bg-allura-darkBrown text-allura-card border border-allura-darkBrown shadow-xs'
+              : 'bg-allura-card text-allura-text border border-allura-border hover:border-allura-gold'
+              }`}
           >
             {cat}
           </button>
@@ -508,11 +562,10 @@ export const ShopPage: React.FC = () => {
             <img
               src={activeShopBanner.desktopImage}
               alt={activeShopBanner.headline || activeShopBanner.title}
-              className={`w-full h-full object-cover transition-transform duration-700 group-hover:scale-102 ${
-                activeShopBanner.mobileImage && activeShopBanner.mobileImage !== activeShopBanner.desktopImage
-                  ? 'object-[center_35%]'
-                  : 'object-[80%_35%] sm:object-[center_35%]'
-              }`}
+              className={`w-full h-full object-cover transition-transform duration-700 group-hover:scale-102 ${activeShopBanner.mobileImage && activeShopBanner.mobileImage !== activeShopBanner.desktopImage
+                ? 'object-[center_35%]'
+                : 'object-[80%_35%] sm:object-[center_35%]'
+                }`}
             />
           </picture>
           <div className="absolute inset-0 bg-gradient-to-r from-allura-darkBrown/90 via-allura-darkBrown/50 to-transparent flex items-center p-6 sm:p-10">
@@ -581,11 +634,10 @@ export const ShopPage: React.FC = () => {
                   <button
                     key={col.id}
                     onClick={() => setSelectedCollection(col.name)}
-                    className={`w-full text-left text-xs font-sans py-1 flex items-center justify-between transition-colors ${
-                      isSelected
-                        ? 'text-allura-goldDark font-semibold'
-                        : 'text-allura-muted hover:text-allura-text'
-                    }`}
+                    className={`w-full text-left text-xs font-sans py-1 flex items-center justify-between transition-colors ${isSelected
+                      ? 'text-allura-goldDark font-semibold'
+                      : 'text-allura-muted hover:text-allura-text'
+                      }`}
                   >
                     <span>{col.name}</span>
                     {isSelected && <Check size={12} className="text-allura-goldDark" />}
@@ -607,11 +659,10 @@ export const ShopPage: React.FC = () => {
                   <button
                     key={size}
                     onClick={() => handleSizeToggle(size)}
-                    className={`py-1.5 px-2 rounded text-xs font-sans font-medium transition-all ${
-                      isSelected
-                        ? 'bg-allura-darkBrown text-allura-card border border-allura-darkBrown'
-                        : 'border border-allura-border bg-allura-card text-allura-text hover:border-allura-gold'
-                    }`}
+                    className={`py-1.5 px-2 rounded text-xs font-sans font-medium transition-all ${isSelected
+                      ? 'bg-allura-darkBrown text-allura-card border border-allura-darkBrown'
+                      : 'border border-allura-border bg-allura-card text-allura-text hover:border-allura-gold'
+                      }`}
                   >
                     {size}
                   </button>
@@ -673,9 +724,8 @@ export const ShopPage: React.FC = () => {
                 <span className="font-semibold text-[#561C08] tracking-tight">{currentSortOption.label}</span>
                 <ChevronDown
                   size={14}
-                  className={`text-[#561C08] transition-transform duration-200 ${
-                    isSortDropdownOpen ? 'rotate-180' : 'group-hover:translate-y-0.5'
-                  }`}
+                  className={`text-[#561C08] transition-transform duration-200 ${isSortDropdownOpen ? 'rotate-180' : 'group-hover:translate-y-0.5'
+                    }`}
                 />
               </button>
 
@@ -699,11 +749,10 @@ export const ShopPage: React.FC = () => {
                           setSortBy(opt.value);
                           setIsSortDropdownOpen(false);
                         }}
-                        className={`w-full px-3.5 py-2.5 text-left text-xs font-sans flex items-center justify-between transition-colors ${
-                          isSelected
-                            ? 'bg-[#F7E6C8]/45 text-[#561C08] font-bold'
-                            : 'text-stone-700 hover:bg-stone-50 hover:text-[#561C08]'
-                        }`}
+                        className={`w-full px-3.5 py-2.5 text-left text-xs font-sans flex items-center justify-between transition-colors ${isSelected
+                          ? 'bg-[#F7E6C8]/45 text-[#561C08] font-bold'
+                          : 'text-stone-700 hover:bg-stone-50 hover:text-[#561C08]'
+                          }`}
                       >
                         <span>{opt.label}</span>
                         {isSelected && (
@@ -840,12 +889,11 @@ export const ShopPage: React.FC = () => {
               {categoryOptions.map(cat => (
                 <button
                   key={cat}
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`p-2 rounded text-xs font-sans text-left border ${
-                    selectedCategory === cat
-                      ? 'bg-allura-darkBrown text-allura-card border-allura-darkBrown'
-                      : 'border-allura-border bg-allura-bg text-allura-text'
-                  }`}
+                  onClick={() => handleSelectCategory(cat)}
+                  className={`p-2 rounded text-xs font-sans text-left border ${isCategorySelected(cat)
+                    ? 'bg-allura-darkBrown text-allura-card border-allura-darkBrown'
+                    : 'border-allura-border bg-allura-bg text-allura-text'
+                    }`}
                 >
                   {cat}
                 </button>
@@ -868,11 +916,10 @@ export const ShopPage: React.FC = () => {
                   <button
                     key={col.id}
                     onClick={() => setSelectedCollection(col.name)}
-                    className={`p-2 rounded text-xs font-sans text-left border ${
-                      isSelected
-                        ? 'bg-allura-darkBrown text-allura-card border-allura-darkBrown'
-                        : 'border-allura-border bg-allura-bg text-allura-text'
-                    }`}
+                    className={`p-2 rounded text-xs font-sans text-left border ${isSelected
+                      ? 'bg-allura-darkBrown text-allura-card border-allura-darkBrown'
+                      : 'border-allura-border bg-allura-bg text-allura-text'
+                      }`}
                   >
                     {col.name}
                   </button>
@@ -890,11 +937,10 @@ export const ShopPage: React.FC = () => {
                 <button
                   key={size}
                   onClick={() => handleSizeToggle(size)}
-                  className={`w-10 h-10 rounded text-xs font-sans font-semibold border ${
-                    selectedSizes.includes(size)
-                      ? 'bg-allura-darkBrown text-allura-card border-allura-darkBrown'
-                      : 'border-allura-border bg-allura-bg text-allura-text'
-                  }`}
+                  className={`w-10 h-10 rounded text-xs font-sans font-semibold border ${selectedSizes.includes(size)
+                    ? 'bg-allura-darkBrown text-allura-card border-allura-darkBrown'
+                    : 'border-allura-border bg-allura-bg text-allura-text'
+                    }`}
                 >
                   {size}
                 </button>
@@ -918,11 +964,10 @@ export const ShopPage: React.FC = () => {
                 setSortBy(opt.value);
                 setIsSortSheetOpen(false);
               }}
-              className={`w-full p-3.5 text-left text-sm font-sans flex items-center justify-between border-b border-allura-border/40 ${
-                sortBy === opt.value
-                  ? 'font-bold text-allura-goldDark'
-                  : 'text-allura-text hover:text-allura-gold'
-              }`}
+              className={`w-full p-3.5 text-left text-sm font-sans flex items-center justify-between border-b border-allura-border/40 ${sortBy === opt.value
+                ? 'font-bold text-allura-goldDark'
+                : 'text-allura-text hover:text-allura-gold'
+                }`}
             >
               <span>{opt.label}</span>
               {sortBy === opt.value && <Check size={16} className="text-allura-goldDark" />}

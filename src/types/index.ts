@@ -22,6 +22,7 @@ export interface Category {
   id: string;
   name: string;
   slug: string;
+  description?: string;
   /** Backend accepts only ACTIVE / INACTIVE; admin service normalises loaded values */
   status: ActiveStatus;
   image?: { url: string } | string; // backend sends object {url}, keep string fallback for local presets

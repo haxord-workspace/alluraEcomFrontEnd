@@ -517,9 +517,17 @@ export const AdminProductsPage: React.FC = () => {
   // ── Save ───────────────────────────────────────────────────────────────────
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSaving(true);
     setFormError(null);
     setSupplierError(null);
+
+    if (formData.pricing.sellingPrice > formData.pricing.mrp) {
+      const msg = 'Selling Price cannot be greater than MRP.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    setIsSaving(true);
     try {
       const { variants, ...productPayload } = formData;
       const supplierRef = supplierId ? chosenSupplier : null;
@@ -602,6 +610,9 @@ export const AdminProductsPage: React.FC = () => {
     !isLoadingVariants &&
     initialSnapshotRef.current !== '' &&
     initialSnapshotRef.current !== JSON.stringify({ formData, supplierId });
+
+  // Selling Price must never exceed MRP (equal is fine — e.g. no-discount products)
+  const priceExceedsMrp = formData.pricing.sellingPrice > formData.pricing.mrp;
 
   // ─────────────────────────────────────────────────────────────────────────
   // Render
@@ -1129,7 +1140,9 @@ export const AdminProductsPage: React.FC = () => {
                       ...formData,
                       pricing: { ...formData.pricing, mrp: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0 },
                     })}
-                    className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-stone-800"
+                    className={`w-full p-2.5 bg-stone-50 border rounded-xl font-mono focus:outline-none focus:border-stone-800 ${
+                      priceExceedsMrp ? 'border-red-400' : 'border-stone-200'
+                    }`}
                   />
                 </div>
                 <div>
@@ -1144,7 +1157,10 @@ export const AdminProductsPage: React.FC = () => {
                       ...formData,
                       pricing: { ...formData.pricing, sellingPrice: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0 },
                     })}
-                    className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-stone-800"
+                    aria-invalid={priceExceedsMrp}
+                    className={`w-full p-2.5 bg-stone-50 border rounded-xl font-mono focus:outline-none focus:border-stone-800 ${
+                      priceExceedsMrp ? 'border-red-400' : 'border-stone-200'
+                    }`}
                   />
                 </div>
                 <div>
@@ -1163,6 +1179,11 @@ export const AdminProductsPage: React.FC = () => {
                   </select>
                 </div>
               </div>
+              {priceExceedsMrp && (
+                <p className="mt-1.5 text-[11px] text-red-600 font-medium">
+                  Selling Price cannot be greater than MRP.
+                </p>
+              )}
             </div>
 
             {/* Images: main + gallery */}
@@ -1206,7 +1227,8 @@ export const AdminProductsPage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                disabled={isSaving}
+                disabled={isSaving || priceExceedsMrp}
+                title={priceExceedsMrp ? 'Selling Price cannot be greater than MRP' : undefined}
                 className="px-5 py-2 bg-[#561C08] hover:bg-[#561C08]/90 text-white rounded-xl text-xs font-bold uppercase tracking-wider disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
               >
                 {isSaving && <Loader2 size={13} className="animate-spin" />}

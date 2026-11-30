@@ -114,6 +114,7 @@ export const mapStoreCategory = (raw: any): Category => ({
   id: raw.id || raw._id,
   name: raw.name,
   slug: raw.slug,
+  description: raw.description,
   status: raw.status,
   image: raw.image,
   order: raw.sortOrder,
