@@ -311,7 +311,10 @@ export interface TrackingMilestone {
 
 export interface OrderTrackingInfo {
   awb: string;
+  trackingNumber?: string;
   courier: string;
+  shippingCarrier?: string;
+  deliveryPartnerCode?: string;
   courierService: string;
   estimatedDelivery: string;
   currentStatus: string;
@@ -327,6 +330,10 @@ export interface Order {
   placedAt?: string;
   /** Backend status value (e.g. OUT_FOR_DELIVERY), used when sending status updates */
   rawStatus?: string;
+  shippingCarrier?: string;
+  deliveryPartnerCode?: string;
+  trackingNumber?: string;
+  trackingUrl?: string;
   customer: {
     id: string;
     name: string;

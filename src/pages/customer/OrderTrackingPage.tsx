@@ -1,23 +1,98 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, MapPin, CheckCircle, Truck, ShieldCheck, MessageCircle, X, XCircle, Copy, Check, ExternalLink } from 'lucide-react';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { useCustomerOrder } from '../../hooks/useCustomerOrder';
+import { useShop } from '../../context/ShopContext';
 import { OrderTrackingSkeleton } from '../../components/ui/OrderTrackingSkeleton';
 import { formatUserFacingStatus, toReadableText } from '../../utils/userFacingText';
 
-export const OrderTrackingPage: React.FC = () => {
-  const { orderId } = useParams<{ orderId: string }>();
-  const { order, isLoading: isLoadingOrder } = useCustomerOrder(orderId);
-  const [isAwbCopied, setIsAwbCopied] = useState(false);
+const isValidTrackingUrl = (url?: unknown): url is string => {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  return trimmed.length > 0 && /^https:\/\//i.test(trimmed);
+};
 
-  const copyAwb = async (awb: string) => {
+const formatCarrierBrand = (carrier?: string | null): string => {
+  if (!carrier) return '';
+  const trimmed = carrier.trim();
+  // Normalize away spaces/underscores/hyphens so "Blue Dart", "BLUE_DART" and
+  // "blue-dart" all match the same branch regardless of how it was stored.
+  const normalized = trimmed.toUpperCase().replace(/[\s_-]+/g, '');
+  if (normalized === 'DTDC') return 'DTDC';
+  if (normalized === 'DHL') return 'DHL';
+  if (normalized === 'UPS') return 'UPS';
+  if (normalized === 'USPS') return 'USPS';
+  if (normalized === 'BLUEDART') return 'Blue Dart';
+  if (normalized === 'DELHIVERY') return 'Delhivery';
+  if (normalized === 'EKART') return 'Ekart';
+  if (normalized === 'FEDEX') return 'FedEx';
+  if (normalized === 'INDIAPOST') return 'India Post';
+  if (normalized === 'SHIPROCKET') return 'Shiprocket';
+  if (normalized === 'OTHER') return 'Other';
+  return toReadableText(trimmed);
+};
+
+const formatEstimatedDeliveryDate = (val?: string): string => {
+  if (!val || val === 'Shared once dispatched' || val === 'Cancelled') {
+    return val || 'Shared once dispatched';
+  }
+  const d = new Date(val);
+  if (!Number.isNaN(d.getTime())) {
+    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  return toReadableText(val);
+};
+
+const sanitizeMilestoneText = (text?: string): string => {
+  if (!text) return '';
+  return text
+    .replace(/\bAWB\b/g, 'Tracking No.')
+    .replace(/\bWaybill\b/gi, 'Tracking Number');
+};
+
+export const OrderTrackingPage: React.FC = () => {
+  const { orderId, id } = useParams<{ orderId?: string; id?: string }>();
+  const effectiveOrderId = orderId || id;
+  const { order, isLoading: isLoadingOrder } = useCustomerOrder(effectiveOrderId);
+  const { showToast } = useShop();
+
+  const [isCopied, setIsCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const writeToClipboard = async (text: string): Promise<boolean> => {
     try {
-      await navigator.clipboard.writeText(awb);
-      setIsAwbCopied(true);
-      window.setTimeout(() => setIsAwbCopied(false), 2000);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textArea = document.createElement('textarea');
+        textArea.value = text;
+        textArea.style.position = 'fixed';
+        textArea.style.opacity = '0';
+        document.body.appendChild(textArea);
+        textArea.focus();
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+      }
+      return true;
     } catch {
-      // Clipboard API unavailable — no safe fallback, so no-op
+      return false;
+    }
+  };
+
+  const copyTrackingNumber = async (trackingNo: string) => {
+    const copied = await writeToClipboard(trackingNo);
+    if (copied) {
+      setIsCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setIsCopied(false), 2000);
     }
   };
 
@@ -41,46 +116,72 @@ export const OrderTrackingPage: React.FC = () => {
   }
 
   const isCancelled = /cancell?ed/i.test(String(order.orderStatus || ''));
-  const hasRealAwb = !!order.tracking?.awb;
+  const rawCarrier =
+    order.shippingCarrier ||
+    order.tracking?.shippingCarrier ||
+    order.tracking?.courier ||
+    order.deliveryPartnerCode ||
+    '';
+  const carrierBrand = formatCarrierBrand(rawCarrier);
 
-  // Before dispatch there is no courier data yet: show the real state instead of a sample shipment
+  const rawTrackingNumber =
+    order.trackingNumber ||
+    order.tracking?.trackingNumber ||
+    order.tracking?.awb ||
+    '';
+  const hasRealTrackingNumber = !!rawTrackingNumber && rawTrackingNumber !== 'Cancelled' && rawTrackingNumber !== 'Assigned at dispatch';
+
   const tracking = {
-    awb: order.tracking?.awb || (isCancelled ? 'Cancelled' : 'Assigned at dispatch'),
-    courier: order.tracking?.courier || (isCancelled ? 'N/A' : 'To be assigned'),
+    trackingNumber: rawTrackingNumber || (isCancelled ? 'Cancelled' : 'Assigned at dispatch'),
+    courier: carrierBrand || (isCancelled ? 'N/A' : 'To be assigned'),
     courierService: order.tracking?.courierService || '',
     estimatedDelivery: isCancelled ? 'Cancelled' : (order.tracking?.estimatedDelivery || 'Shared once dispatched'),
     currentStatus: isCancelled ? 'Cancelled' : (order.tracking?.currentStatus || order.orderStatus),
-    trackingUrl: order.tracking?.trackingUrl,
+    trackingUrl: order.trackingUrl || order.tracking?.trackingUrl,
+  };
+
+  const validTrackingUrl = isValidTrackingUrl(tracking.trackingUrl) ? tracking.trackingUrl : null;
+  const hasValidTrackingUrl = !!validTrackingUrl;
+  const trackButtonLabel = carrierBrand ? `Track on ${carrierBrand} website` : 'Track on courier website';
+  const siteLabel = carrierBrand ? `${carrierBrand}'s` : "the courier's";
+
+  const handleTrackButtonClick = () => {
+    if (!hasRealTrackingNumber) return;
+    void writeToClipboard(rawTrackingNumber).then((copied) => {
+      if (copied) {
+        showToast(`Tracking number ${rawTrackingNumber} copied. Paste it on the ${carrierBrand || 'courier'} page.`, 'info');
+      }
+    });
   };
 
   const baseMilestones =
     order.tracking?.milestones && order.tracking.milestones.length > 0
       ? order.tracking.milestones
       : [
-          {
-            status: 'Order Placed',
-            location: '',
-            timestamp: order.date,
-            description: 'We have received your order and will prepare it for dispatch.',
-            completed: true,
-            current: !isCancelled,
-          },
-        ];
+        {
+          status: 'Order Placed',
+          location: '',
+          timestamp: order.date,
+          description: 'We have received your order and will prepare it for dispatch.',
+          completed: true,
+          current: !isCancelled,
+        },
+      ];
 
   const milestones = isCancelled
     ? baseMilestones.some(m => /cancell?ed/i.test(m.status))
       ? baseMilestones
       : [
-          ...baseMilestones.map(m => ({ ...m, current: false })),
-          {
-            status: 'Order Cancelled',
-            location: '',
-            timestamp: order.date,
-            description: 'This order was cancelled and will not be shipped.',
-            completed: false,
-            current: true,
-          },
-        ]
+        ...baseMilestones.map(m => ({ ...m, current: false })),
+        {
+          status: 'Order Cancelled',
+          location: '',
+          timestamp: order.date,
+          description: 'This order was cancelled and will not be shipped.',
+          completed: false,
+          current: true,
+        },
+      ]
     : baseMilestones;
 
   return (
@@ -103,7 +204,9 @@ export const OrderTrackingPage: React.FC = () => {
               {isCancelled ? (
                 <span className="text-rose-700 font-semibold">Order was cancelled</span>
               ) : (
-                <>Live updates via <strong>{toReadableText(tracking.courier)}</strong> (Air Express)</>
+                <>
+                  Live updates via <strong>{carrierBrand || 'Courier'}</strong> (Air Express)
+                </>
               )}
             </p>
           </div>
@@ -112,41 +215,39 @@ export const OrderTrackingPage: React.FC = () => {
       </div>
 
       {/* Overview Tracking Card */}
-      <div className={`bg-allura-card rounded-2xl p-6 sm:p-8 shadow-luxury space-y-6 ${
-        isCancelled ? 'border border-rose-300 ring-1 ring-rose-200/50' : 'border border-allura-border'
-      }`}>
+      <div className={`bg-allura-card rounded-2xl p-6 sm:p-8 shadow-luxury space-y-6 ${isCancelled ? 'border border-rose-300 ring-1 ring-rose-200/50' : 'border border-allura-border'
+        }`}>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pb-6 border-b border-allura-border/60">
           <div className="min-w-0">
             <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-allura-muted">
-              WAYBILL / AWB NUMBER
+              TRACKING NUMBER
             </span>
             <div className="flex items-center gap-2 mt-1">
               <p className="font-mono text-base font-bold text-allura-darkBrown break-all">
-                {tracking.awb}
+                {tracking.trackingNumber}
               </p>
-              {hasRealAwb && (
-                <button
-                  type="button"
-                  onClick={() => copyAwb(order.tracking!.awb)}
-                  className="shrink-0 p-1 rounded-lg text-allura-muted hover:text-allura-goldDark hover:bg-allura-bgSecondary transition-colors"
-                  aria-label="Copy AWB number"
-                  title="Copy AWB number"
-                >
-                  {isAwbCopied ? <Check size={14} className="text-emerald-700" /> : <Copy size={14} />}
-                </button>
+              {hasRealTrackingNumber && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => copyTrackingNumber(rawTrackingNumber)}
+                    className="p-1 rounded-lg text-allura-muted hover:text-allura-goldDark hover:bg-allura-bgSecondary transition-colors focus:outline-none focus:ring-1 focus:ring-allura-gold"
+                    aria-label="Copy tracking number"
+                    title="Copy"
+                  >
+                    {isCopied ? <Check size={14} className="text-emerald-700" /> : <Copy size={14} />}
+                  </button>
+                  {isCopied && (
+                    <span
+                      role="status"
+                      className="text-[10px] font-sans font-bold text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded-md border border-emerald-300 animate-in fade-in duration-150"
+                    >
+                      Copied
+                    </span>
+                  )}
+                </div>
               )}
             </div>
-            {tracking.trackingUrl && (
-              <a
-                href={tracking.trackingUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 mt-1 text-[11px] font-sans font-bold text-allura-goldDark hover:underline"
-              >
-                <span>Track shipment</span>
-                <ExternalLink size={11} />
-              </a>
-            )}
           </div>
 
           <div>
@@ -154,7 +255,7 @@ export const OrderTrackingPage: React.FC = () => {
               {isCancelled ? 'SHIPMENT STATUS' : 'ESTIMATED DELIVERY'}
             </span>
             <p className={`font-serif text-base font-bold mt-1 ${isCancelled ? 'text-rose-700' : 'text-emerald-800'}`}>
-              {isCancelled ? 'Cancelled' : toReadableText(tracking.estimatedDelivery)}
+              {isCancelled ? 'Cancelled' : formatEstimatedDeliveryDate(tracking.estimatedDelivery)}
             </p>
           </div>
 
@@ -168,28 +269,56 @@ export const OrderTrackingPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Current status banner */}
-        <div className={`p-4 rounded-xl border flex items-center gap-3 ${
-          isCancelled
+        {/* Fallback note when no tracking link is available yet */}
+        {!hasValidTrackingUrl && !isCancelled && (
+          <p className="text-xs font-sans text-allura-muted p-3.5 rounded-xl border border-allura-border/60 bg-allura-bgSecondary/60">
+            Tracking link will be available once the courier updates the shipment.
+          </p>
+        )}
+
+        {/* Current status banner — single source of the track action */}
+        <div className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${isCancelled
             ? 'bg-rose-50/80 border-rose-200 text-rose-900'
             : 'bg-allura-bgSecondary/70 border-allura-border/80'
-        }`}>
-          {isCancelled ? (
-            <XCircle size={20} className="text-rose-600 flex-shrink-0" />
-          ) : (
-            <Truck size={20} className="text-allura-gold flex-shrink-0 animate-pulse-subtle" />
-          )}
-          <div className="text-xs font-sans">
-            <span className={isCancelled ? 'text-rose-800' : 'text-allura-muted'}>
-              Current Shipment Status:{' '}
-            </span>
-            <strong className={isCancelled ? 'text-rose-900 font-bold' : 'text-allura-text'}>
-              {isCancelled ? 'Cancelled' : toReadableText(tracking.currentStatus)}
-            </strong>
+          }`}>
+          <div className="flex items-center gap-3 min-w-0 sm:pt-1">
+            {isCancelled ? (
+              <XCircle size={20} className="text-rose-600 flex-shrink-0" />
+            ) : (
+              <Truck size={20} className="text-allura-gold flex-shrink-0 animate-pulse-subtle" />
+            )}
+            <div className="text-xs font-sans min-w-0">
+              <span className={isCancelled ? 'text-rose-800' : 'text-allura-muted'}>
+                Current Shipment Status:{' '}
+              </span>
+              <strong className={isCancelled ? 'text-rose-900 font-bold' : 'text-allura-text'}>
+                {isCancelled ? 'Cancelled' : toReadableText(tracking.currentStatus)}
+              </strong>
+            </div>
           </div>
+
+          {/* Single Track button — stacks full-width on mobile, right-aligned on desktop */}
+          {hasValidTrackingUrl && !isCancelled && (
+            <div className="flex flex-col items-stretch sm:items-end gap-1.5 shrink-0">
+              <a
+                href={validTrackingUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={handleTrackButtonClick}
+                aria-label="Copy tracking number and open DTDC tracking page in a new tab"
+                className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 px-5 py-2.5 bg-allura-darkBrown hover:bg-allura-softBrown text-white rounded-xl text-xs font-sans font-bold uppercase tracking-wider transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-allura-gold focus:ring-offset-1"
+              >
+                <span>{trackButtonLabel}</span>
+                <ExternalLink size={13} className="shrink-0" />
+              </a>
+              <p className="text-[11px] font-sans text-allura-muted text-center sm:text-right">
+                Your tracking number is copied. paste it on {siteLabel} site to track.
+              </p>
+            </div>
+          )}
         </div>
 
-        {/* Vertical/Horizontal Timeline */}
+        {/* Vertical Timeline */}
         <div className="space-y-6 pt-4">
           <h3 className="font-serif text-lg text-allura-text font-normal">Tracking Milestones & History</h3>
 
@@ -200,15 +329,14 @@ export const OrderTrackingPage: React.FC = () => {
                 <div key={idx} className="relative space-y-1">
                   {/* Milestone Node */}
                   <div
-                    className={`absolute -left-6 sm:-left-8 top-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                      isStepCancelled
+                    className={`absolute -left-6 sm:-left-8 top-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center ${isStepCancelled
                         ? 'bg-rose-600 border-rose-600 text-white'
                         : milestone.completed
-                        ? 'bg-emerald-600 border-emerald-600 text-white'
-                        : milestone.current
-                        ? 'bg-amber-500 border-amber-500 text-white animate-pulse'
-                        : 'bg-allura-card border-allura-border text-allura-muted'
-                    }`}
+                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          : milestone.current
+                            ? 'bg-amber-500 border-amber-500 text-white animate-pulse'
+                            : 'bg-allura-card border-allura-border text-allura-muted'
+                      }`}
                   >
                     {isStepCancelled ? (
                       <X size={12} strokeWidth={2.5} />
@@ -221,7 +349,7 @@ export const OrderTrackingPage: React.FC = () => {
 
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                     <h4 className={`font-serif text-base ${isStepCancelled ? 'font-semibold text-rose-700' : 'font-medium text-allura-text'}`}>
-                      {toReadableText(milestone.status)}
+                      {sanitizeMilestoneText(toReadableText(milestone.status))}
                     </h4>
                     <span className="text-[11px] font-sans text-allura-muted">
                       {milestone.timestamp}
@@ -236,7 +364,7 @@ export const OrderTrackingPage: React.FC = () => {
                   ) : null}
 
                   <p className={`text-xs font-sans ${isStepCancelled ? 'text-rose-800/90' : 'text-allura-muted'}`}>
-                    {milestone.description}
+                    {sanitizeMilestoneText(milestone.description)}
                   </p>
                 </div>
               );
