@@ -3,7 +3,6 @@ import { Plus, Edit3, Trash2, Folder, Loader2 } from 'lucide-react';
 import { useAdmin } from '../../context/AdminContext';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ImageUploadDropzone } from '../../components/admin/ImageUploadDropzone';
-import { deleteImage } from '../../service/uploadService';
 import { getCategories, createCategory, updateCategory, deleteCategory } from '../../service/category';
 import type { Category } from '../../types';
 import { useConfirm } from '../../context/ConfirmContext';
@@ -24,7 +23,7 @@ type CategoryForm = {
   name: string;
   slug: string;
   status: ActiveStatus;
-  image: { url: string };
+  image: { url: string; publicId?: string };
 };
 
 // New categories always start ACTIVE
@@ -44,8 +43,7 @@ export const AdminCategoriesPage: React.FC = () => {
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [pendingCategoryDeletions, setPendingCategoryDeletions] = useState<string[]>([]);
-  
+
   const [formData, setFormData] = useState<CategoryForm>(EMPTY_CATEGORY_FORM);
   const initialSnapshotRef = useRef('');
 
@@ -85,7 +83,7 @@ export const AdminCategoriesPage: React.FC = () => {
       status: normalizeActiveStatus(cat.status),
       image: typeof cat.image === 'string'
         ? { url: cat.image }
-        : { url: cat.image?.url || '' },
+        : { url: cat.image?.url || '', publicId: (cat.image as any)?.publicId },
     };
     setFormData(initialForm);
     setIsModalOpen(true);
@@ -125,7 +123,7 @@ export const AdminCategoriesPage: React.FC = () => {
       name: formData.name,
       slug: formData.slug,
       status: formData.status,
-      image: formData.image?.url ? formData.image : undefined,
+      image: formData.image?.url ? { url: formData.image.url } : undefined,
     };
 
     try {
@@ -137,10 +135,6 @@ export const AdminCategoriesPage: React.FC = () => {
         const added = await createCategory(payload);
         setCategories([...categories, added]);
         showToast(added?._message || 'Category created successfully', 'success');
-      }
-      if (pendingCategoryDeletions.length > 0) {
-        pendingCategoryDeletions.forEach(id => void deleteImage(id));
-        setPendingCategoryDeletions([]);
       }
       setIsModalOpen(false);
     } catch (error: any) {
@@ -352,11 +346,7 @@ export const AdminCategoriesPage: React.FC = () => {
                   maxSide={800}
                   value={typeof formData.image === 'object' ? (formData.image as any)?.url || '' : (formData.image || '')}
                   onChange={(url, meta) => {
-                    const currentUrl = typeof formData.image === 'object' ? (formData.image as any)?.url : formData.image;
-                    if (currentUrl && currentUrl !== url && meta?.publicId) {
-                      setPendingCategoryDeletions(prev => [...prev, meta.publicId!]);
-                    }
-                    setFormData({ ...formData, image: { url } });
+                    setFormData(prev => ({ ...prev, image: { url, publicId: meta?.publicId } }));
                   }}
                   aspectRatioLabel="Recommended: 800×800 px (1:1 WebP)"
                   presets={[

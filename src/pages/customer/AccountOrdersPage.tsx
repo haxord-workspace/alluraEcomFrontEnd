@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Package, Search, Eye, RotateCcw, FileText, ArrowLeft, ShoppingBag } from 'lucide-react';
+import { Package, Search, Eye, RotateCcw, FileText, ArrowLeft, ShoppingBag, Lock } from 'lucide-react';
 import { useShop } from '../../context/ShopContext';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { InvoiceModal } from '../../components/common/InvoiceModal';
@@ -11,6 +11,7 @@ import { ItemVariantMeta } from '../../components/common/ItemVariantMeta';
 import { getExchangeEligibility } from '../../utils/exchangeEligibility';
 // import { AddressSlipButton } from '../../components/common/AddressSlipButton';
 import { canDownloadInvoice } from '../../utils/addressSlipEligibility';
+import { useOrderPayment, orderNeedsPayment } from '../../hooks/useOrderPayment';
 import type { Order } from '../../types';
 
 /**
@@ -27,7 +28,10 @@ const isShippedOrLater = (status: Order['orderStatus']): boolean =>
   status === 'Shipped' || status === 'Out for Delivery' || status === 'Delivered';
 
 export const AccountOrdersPage: React.FC = () => {
-  const { orders, formatPrice, formatExactPrice, invoiceOrder, setInvoiceOrder, addToCart, refreshOrders, isLoadingOrders } = useShop();
+  const { orders, formatPrice, formatExactPrice, invoiceOrder, setInvoiceOrder, addToCart, refreshOrders, isLoadingOrders, customer, showToast } = useShop();
+  const { payForOrder } = useOrderPayment();
+  // Which order's popup is currently open — only that order's button shows the loading state
+  const [payingOrderId, setPayingOrderId] = useState<string | null>(null);
 
   useEffect(() => {
     refreshOrders();
@@ -35,6 +39,37 @@ export const AccountOrdersPage: React.FC = () => {
   const [filterStatus, setFilterStatus] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const navigate = useNavigate();
+
+  const handlePayNow = async (order: Order) => {
+    setPayingOrderId(order.id);
+    try {
+      const outcome = await payForOrder(order.id, {
+        retry: true,
+        purchase: {
+          value: order.total,
+          currency: 'INR',
+          num_items: order.items.reduce((n, i) => n + i.quantity, 0),
+          content_ids: order.items.map(i => i.sku || i.product.id),
+          content_type: 'product',
+        },
+        description: `Order ${order.orderNumber}`,
+        prefill: {
+          name: customer?.name,
+          email: customer?.email,
+          contact: typeof customer?.phone === 'string' ? customer.phone.replace(/\s+/g, '') : undefined,
+        },
+      });
+      if (outcome.ok === false) {
+        // 'failed' already got an immediate toast from useOrderPayment's payment.failed handler
+        if (outcome.reason !== 'failed') showToast(outcome.message, outcome.reason === 'dismissed' ? 'info' : 'error');
+      } else {
+        showToast('Payment successful. Thank you!', 'success');
+      }
+      refreshOrders();
+    } finally {
+      setPayingOrderId(null);
+    }
+  };
 
   const statuses = ['All', 'Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
 
@@ -147,9 +182,7 @@ export const AccountOrdersPage: React.FC = () => {
                       <span className="font-serif text-base font-bold text-allura-darkBrown">
                         {formatExactPrice(order.total)}
                       </span>
-                      <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-medium border border-emerald-200">
-                        {formatUserFacingPaymentStatus(order.paymentStatus)}
-                      </span>
+                      <StatusBadge status={formatUserFacingPaymentStatus(order.paymentStatus)} size="sm" />
                     </div>
                   </div>
 
@@ -203,6 +236,23 @@ export const AccountOrdersPage: React.FC = () => {
                         <Eye size={13} />
                         <span>View Details</span>
                       </Link>
+
+                      {orderNeedsPayment(order) && (
+                        <button
+                          onClick={() => handlePayNow(order)}
+                          disabled={payingOrderId === order.id}
+                          className="px-3.5 py-1.5 rounded-lg bg-allura-darkBrown hover:bg-allura-goldDark text-white text-xs font-sans font-bold transition-colors flex items-center gap-1.5 disabled:opacity-60"
+                        >
+                          <Lock size={13} />
+                          <span>
+                            {payingOrderId === order.id
+                              ? 'Opening payment…'
+                              : order.paymentStatus === 'Failed'
+                              ? 'Retry Payment'
+                              : 'Pay Now'}
+                          </span>
+                        </button>
+                      )}
 
                       <OrderCardReviewSwap order={order} buttonClassName="px-3.5 py-1.5 rounded-lg bg-allura-gold/15 text-allura-goldDark border border-allura-gold/30 text-xs font-sans font-bold hover:bg-allura-gold/25 transition-colors flex items-center gap-1.5">
                         <Link

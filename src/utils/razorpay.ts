@@ -47,6 +47,12 @@ export interface RazorpayCheckoutOptions {
   currency?: string;
   description?: string;
   prefill?: { name?: string; email?: string; contact?: string };
+  /**
+   * Called on every Razorpay `payment.failed` event (the popup stays open so the customer can
+   * retry right away). Used by callers to report the failure to the backend for customer
+   * notifications. Never called from `modal.ondismiss` — closing the popup isn't a failure.
+   */
+  onFailure?: (event: any) => void;
 }
 
 /** Opens the Razorpay popup and resolves once the customer pays or closes it. */
@@ -74,12 +80,15 @@ export const openRazorpayCheckout = (opts: RazorpayCheckoutOptions): Promise<Raz
       theme: { color: '#561C08' },
       handler: (response: RazorpaySuccess) => finish({ status: 'success', response }),
       modal: {
+        // Closing the popup is not itself a failure (the customer may just be stepping away to
+        // check something) — only `payment.failed` below reports a failure to the backend.
         ondismiss: () => finish(lastFailure ? { status: 'failed', message: lastFailure } : { status: 'dismissed' }),
       },
     });
 
     rzp.on('payment.failed', (event: any) => {
       lastFailure = event?.error?.description || event?.error?.reason || 'Payment failed';
+      opts.onFailure?.(event);
     });
 
     rzp.open();
