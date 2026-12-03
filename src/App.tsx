@@ -1,9 +1,9 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, useLocation, Navigate } from 'react-router-dom';
-import { ShopProvider } from './context/ShopContext';
+import { ShopProvider, useShop } from './context/ShopContext';
 import { AdminProvider } from './context/AdminContext';
 import { ConfirmProvider } from './context/ConfirmContext';
-import { trackPageView } from './utils/metaPixel';
+import { trackPageView, setMetaAdvancedMatching } from './utils/metaPixel';
 import { trackStorefrontPageView } from './service/tracking';
 
 // Layout & Navigation Components
@@ -20,6 +20,7 @@ import { QuickViewModal } from './components/modals/QuickViewModal';
 import { ToastContainer } from './components/common/ToastContainer';
 import { ProtectedRoute } from './components/common/ProtectedRoute';
 import { IOSInstallPrompt } from './components/customer/IOSInstallPrompt';
+import { LogoIntroOverlay } from './components/common/LogoIntroOverlay';
 // import { AlluraAIAssistant } from './components/customer/AlluraAIAssistant';
 
 // Storefront Core Pages
@@ -113,16 +114,34 @@ const ScrollToTop: React.FC = () => {
 
 export const AppContent: React.FC = () => {
   const location = useLocation();
+  const { customer } = useShop();
   const isCheckout = location.pathname === '/checkout';
   const isProductPage = location.pathname.startsWith('/product/');
   const isAdminRoute = location.pathname.startsWith('/admin');
 
-  // Meta Pixel & storefront analytics: the app never reloads between pages, so send PageView/PAGE_VIEW on every route change
+  // Meta Pixel & storefront analytics: the app never reloads between pages, so send PageView/PAGE_VIEW on every route change.
+  // Advanced Matching must be supplied BEFORE the Pixel's first init (a second fbq('init') to
+  // update matching isn't safe — see setMetaAdvancedMatching), so set it from whatever customer
+  // data is already available (synchronously restored from cache, for a returning customer)
+  // ahead of that first trackPageView() call. A customer who signs in mid-session, with the
+  // Pixel already initialized, won't retroactively get browser-side matching — the backend's
+  // CAPI calls already send their hashed details for AddToCart/InitiateCheckout/Purchase.
   useEffect(() => {
     if (!isAdminRoute) {
+      if (customer?.email || customer?.phone) {
+        const [firstName, ...rest] = (customer.name || '').trim().split(/\s+/).filter(Boolean);
+        setMetaAdvancedMatching({
+          email: customer.email || undefined,
+          phone: customer.phone || undefined,
+          firstName: firstName || undefined,
+          lastName: rest.length ? rest.join(' ') : undefined,
+        });
+      }
       trackPageView();
       trackStorefrontPageView(location.pathname);
     }
+    // customer is intentionally excluded: only its value at the Pixel's first init matters (see comment above)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname, isAdminRoute]);
 
   // Admin Portal Views
@@ -189,6 +208,7 @@ export const AppContent: React.FC = () => {
   // Customer Storefront Views
   return (
     <div className="min-h-screen flex flex-col bg-allura-bg text-allura-text selection:bg-allura-gold/20 selection:text-allura-darkBrown">
+      <LogoIntroOverlay />
       <ScrollToTop />
       <ToastContainer />
       <CartDrawer />

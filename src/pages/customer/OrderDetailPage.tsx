@@ -24,7 +24,7 @@ import { canDownloadInvoice } from '../../utils/addressSlipEligibility';
 import { ItemVariantMeta } from '../../components/common/ItemVariantMeta';
 import { OrderDetailSkeleton } from '../../components/ui/OrderDetailSkeleton';
 import { useCustomerOrder } from '../../hooks/useCustomerOrder';
-import { useOrderPayment } from '../../hooks/useOrderPayment';
+import { useOrderPayment, orderNeedsPayment } from '../../hooks/useOrderPayment';
 import { OrderItemReviewAction } from '../../components/reviews/OrderItemReviewAction';
 import { shouldShowOrderTracking } from '../../utils/reviewEligibility';
 import { useExchangeEligibility } from '../../hooks/useExchangeEligibility';
@@ -53,11 +53,7 @@ export const OrderDetailPage: React.FC = () => {
   const exchangeEligibility = useExchangeEligibility(order);
 
   // Online orders whose payment hasn't gone through yet (closed popup, failed attempt)
-  const needsPayment =
-    !!order &&
-    order.paymentMethod !== 'COD' &&
-    ['Pending', 'Failed', 'Authorized'].includes(order.paymentStatus) &&
-    !['Cancelled', 'Returned', 'Refunded'].includes(order.orderStatus);
+  const needsPayment = !!order && orderNeedsPayment(order);
 
   const handlePayNow = async () => {
     if (!order) return;
@@ -78,7 +74,8 @@ export const OrderDetailPage: React.FC = () => {
       },
     });
     if (outcome.ok === false) {
-      showToast(outcome.message, outcome.reason === 'dismissed' ? 'info' : 'error');
+      // 'failed' already got an immediate toast from useOrderPayment's payment.failed handler
+      if (outcome.reason !== 'failed') showToast(outcome.message, outcome.reason === 'dismissed' ? 'info' : 'error');
     } else {
       showToast('Payment successful. Thank you!', 'success');
     }
@@ -169,6 +166,7 @@ export const OrderDetailPage: React.FC = () => {
                 {order.orderNumber}
               </h1>
               <StatusBadge status={formatUserFacingStatus(order.orderStatus)} />
+              {order.paymentStatus === 'Failed' && <StatusBadge status="Payment failed" />}
             </div>
             <p className="text-xs font-sans text-allura-muted mt-1">
               Placed on {order.date} • Paid via {toReadableText(order.paymentMethod)} ({formatUserFacingPaymentStatus(order.paymentStatus)})
@@ -231,7 +229,13 @@ export const OrderDetailPage: React.FC = () => {
                 className="px-4 py-2 bg-allura-darkBrown hover:bg-allura-goldDark text-white rounded-xl text-xs font-sans font-bold transition-colors flex items-center gap-1.5 disabled:opacity-60"
               >
                 <Lock size={14} />
-                <span>{isPaying ? 'Opening payment…' : `Pay Now · ${formatExactPrice(order.total)}`}</span>
+                <span>
+                  {isPaying
+                    ? 'Opening payment…'
+                    : order.paymentStatus === 'Failed'
+                    ? `Retry Payment · ${formatExactPrice(order.total)}`
+                    : `Pay Now · ${formatExactPrice(order.total)}`}
+                </span>
               </button>
             )}
 

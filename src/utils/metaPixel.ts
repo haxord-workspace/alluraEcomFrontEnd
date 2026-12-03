@@ -20,8 +20,26 @@ export const isMetaPixelEnabled = (): boolean => !!META_PIXEL_ID;
 
 let initialized = false;
 
+export interface MetaAdvancedMatching {
+  email?: string;
+  phone?: string;
+  firstName?: string;
+  lastName?: string;
+}
+
+/** Plain values only — the Pixel normalizes + hashes them itself. Never hash these ourselves. */
+const toAdvancedMatchingParams = (user?: MetaAdvancedMatching): Record<string, string> => ({
+  ...(user?.email ? { em: user.email } : {}),
+  ...(user?.phone ? { ph: user.phone } : {}),
+  ...(user?.firstName ? { fn: user.firstName } : {}),
+  ...(user?.lastName ? { ln: user.lastName } : {}),
+});
+
+let currentAdvancedMatching: MetaAdvancedMatching | undefined;
+
 /** Loads fbevents.js and initialises the Pixel once (the standard Meta base code, without the auto PageView). */
-export const initMetaPixel = () => {
+export const initMetaPixel = (user?: MetaAdvancedMatching) => {
+  if (user) currentAdvancedMatching = user;
   if (initialized || !META_PIXEL_ID || typeof window === 'undefined') return;
   initialized = true;
 
@@ -43,12 +61,45 @@ export const initMetaPixel = () => {
     document.head.appendChild(script);
   }
 
-  window.fbq!('init', META_PIXEL_ID);
+  window.fbq!('init', META_PIXEL_ID, toAdvancedMatchingParams(currentAdvancedMatching));
 };
 
-/** Fire on every route change (single-page app: the browser doesn't reload between pages) */
+/**
+ * Supplies Advanced Matching (email/phone/name) for the Pixel's first init call.
+ *
+ * Calling fbq('init', ...) a second time to refresh matching is NOT safe: Meta's own
+ * developer forum documents it throwing a console error and leaving the original pixel
+ * instance active, with the new matching data silently dropped
+ * (https://developers.secure.facebook.com/community/threads/385028044512395). So once the
+ * Pixel has already initialized, this only updates in-memory state — it never re-calls
+ * fbq('init'). Call it with the customer's data (from a synchronously available cache, if
+ * any) before the first trackPageView()/trackMetaEvent() of the session so matching is
+ * included in that single init.
+ */
+export const setMetaAdvancedMatching = (user: MetaAdvancedMatching) => {
+  if (!initialized) {
+    initMetaPixel(user);
+    return;
+  }
+  currentAdvancedMatching = user;
+};
+
+let lastPageViewKey = '';
+let lastPageViewAt = 0;
+const PAGE_VIEW_DEDUPE_WINDOW_MS = 1500;
+
+/**
+ * Fire on every route change (single-page app: the browser doesn't reload between pages).
+ * Guards against firing twice for the same path in quick succession — e.g. React 18
+ * StrictMode double-invokes effects in dev, which would otherwise double-fire this.
+ */
 export const trackPageView = () => {
-  if (!isMetaPixelEnabled()) return;
+  if (!isMetaPixelEnabled() || typeof window === 'undefined') return;
+  const key = window.location.pathname + window.location.search;
+  const now = Date.now();
+  if (key === lastPageViewKey && now - lastPageViewAt < PAGE_VIEW_DEDUPE_WINDOW_MS) return;
+  lastPageViewKey = key;
+  lastPageViewAt = now;
   initMetaPixel();
   window.fbq?.('track', 'PageView');
 };

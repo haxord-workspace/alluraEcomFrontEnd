@@ -31,6 +31,8 @@ export interface CategoryCarouselReturn {
   pauseAutoScroll: () => void;
   /** Call to schedule resume after the standard delay */
   scheduleResume: () => void;
+  /** Call to resume immediately, bypassing RESUME_DELAY_MS (mouse leave only) */
+  resumeNow: () => void;
 }
 
 export function useCategoryCarousel(
@@ -131,6 +133,17 @@ export function useCategoryCarousel(
     }, RESUME_DELAY_MS);
   }, [clearResumeTimer]);
 
+  /** Resume immediately from the current position, bypassing RESUME_DELAY_MS (mouse leave only) */
+  const resumeNow = useCallback(() => {
+    clearResumeTimer();
+    const track = trackRef.current;
+    if (track) {
+      track.style.transition = '';
+    }
+    pausedRef.current = false;
+    prevTimeRef.current = 0;   // reset so the next tick doesn't calculate a huge delta
+  }, [clearResumeTimer]);
+
   // ---------- arrow navigation ----------
   const scrollByCards = useCallback(
     (direction: 'left' | 'right', cardsToScroll = 1) => {
@@ -212,13 +225,19 @@ export function useCategoryCarousel(
     const track = trackRef.current;
     const onInteractStart = () => { pauseAutoScroll(); };
     const onInteractEnd = () => { scheduleResume(); };
+    // Mouse leaving the track is handled by the JSX onMouseLeave -> resumeNow (immediate).
+    // Keep the standard delay for touch/pen pointerleave only, so their behavior is unchanged.
+    const onPointerLeave = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse') return;
+      scheduleResume();
+    };
 
     if (track) {
       track.addEventListener('pointerdown', onInteractStart);
       track.addEventListener('touchstart', onInteractStart, { passive: true });
       track.addEventListener('pointerup', onInteractEnd);
       track.addEventListener('touchend', onInteractEnd);
-      track.addEventListener('pointerleave', onInteractEnd);
+      track.addEventListener('pointerleave', onPointerLeave);
     }
 
     return () => {
@@ -234,10 +253,10 @@ export function useCategoryCarousel(
         track.removeEventListener('touchstart', onInteractStart);
         track.removeEventListener('pointerup', onInteractEnd);
         track.removeEventListener('touchend', onInteractEnd);
-        track.removeEventListener('pointerleave', onInteractEnd);
+        track.removeEventListener('pointerleave', onPointerLeave);
       }
     };
   }, [itemCount, measure, tick, pauseAutoScroll, scheduleResume]);
 
-  return { trackRef, scrollByCards, pauseAutoScroll, scheduleResume };
+  return { trackRef, scrollByCards, pauseAutoScroll, scheduleResume, resumeNow };
 }

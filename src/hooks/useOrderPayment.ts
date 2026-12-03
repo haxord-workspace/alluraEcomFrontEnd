@@ -1,9 +1,17 @@
 import { useCallback, useState } from 'react';
-import { createPayment, retryPayment, verifyPayment, paymentErrorMessage } from '../service/payments';
+import { createPayment, retryPayment, verifyPayment, paymentErrorMessage, reportPaymentFailed } from '../service/payments';
 import type { RazorpayOrder } from '../service/payments';
 import { loadRazorpay, openRazorpayCheckout } from '../utils/razorpay';
 import { newMetaEventId, metaHeaders, trackMetaEvent } from '../utils/metaPixel';
 import type { MetaEventData } from '../utils/metaPixel';
+import { useShop } from '../context/ShopContext';
+import type { Order } from '../types';
+
+/** Online orders whose payment hasn't gone through yet (closed popup, failed attempt, not yet tried) */
+export const orderNeedsPayment = (order: Order): boolean =>
+  order.paymentMethod !== 'COD' &&
+  ['Pending', 'Failed', 'Authorized'].includes(order.paymentStatus) &&
+  !['Cancelled', 'Returned', 'Refunded'].includes(order.orderStatus);
 
 export type PaymentOutcome =
   | { ok: true; paymentId: string }
@@ -29,6 +37,7 @@ const isClientError = (err: any) => {
  */
 export const useOrderPayment = () => {
   const [isPaying, setIsPaying] = useState(false);
+  const { showToast } = useShop();
 
   const payForOrder = useCallback(async (orderId: string, options: PayOptions = {}): Promise<PaymentOutcome> => {
     setIsPaying(true);
@@ -63,6 +72,21 @@ export const useOrderPayment = () => {
         currency: rz.currency,
         description: options.description,
         prefill: options.prefill,
+        onFailure: event => {
+          // Immediate feedback — the popup stays open so the customer can retry right away;
+          // don't wait for the report below.
+          showToast(event?.error?.description || 'Payment failed. You can try again.', 'error');
+
+          // Fire-and-forget: tells the backend so it can notify the customer (WhatsApp/email/
+          // push). Safe to call more than once per popup — the backend sends one notification.
+          void reportPaymentFailed({
+            orderId,
+            razorpay_order_id: event?.error?.metadata?.order_id || rz.razorpayOrderId,
+            razorpay_payment_id: event?.error?.metadata?.payment_id,
+          }).catch(err => {
+            console.warn('payment failure report failed', err); // never block the UI
+          });
+        },
       });
 
       if (result.status === 'dismissed') {
@@ -94,7 +118,7 @@ export const useOrderPayment = () => {
     } finally {
       setIsPaying(false);
     }
-  }, []);
+  }, [showToast]);
 
   return { payForOrder, isPaying };
 };

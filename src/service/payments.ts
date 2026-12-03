@@ -6,6 +6,8 @@ import { firstNumber } from '../utils/number';
 // POST /payments/create  { orderId }                       -> Razorpay order to open the popup with
 // POST /payments/verify  { orderId, razorpay_order_id, razorpay_payment_id, razorpay_signature }
 // POST /payments/retry   { orderId }                       -> new Razorpay order after a failed/closed attempt
+// POST /payments/failed  { orderId, razorpay_order_id, razorpay_payment_id? } -> records a failed
+//                          attempt so the backend notifies the customer (WhatsApp/email/push)
 // (POST /payments/webhooks/razorpay is called by Razorpay's servers, never by the browser.)
 // -----------------------------------------------------------------------------
 
@@ -25,6 +27,22 @@ export interface VerifyPaymentPayload {
   razorpay_order_id: string;
   razorpay_payment_id: string;
   razorpay_signature: string;
+}
+
+export interface ReportPaymentFailurePayload {
+  /** Our order's _id, the same one sent to /payments/create */
+  orderId: string;
+  razorpay_order_id: string;
+  /** Razorpay omits this for some failure reasons (e.g. before an attempt is created) */
+  razorpay_payment_id?: string;
+}
+
+/** Only 'FAILED' means the customer was notified; the others mean nothing changed */
+export type PaymentFailureStatus = 'FAILED' | 'ALREADY_PAID' | 'PAYMENT_SUCCEEDED' | 'NO_ATTEMPT';
+
+export interface ReportPaymentFailureResult {
+  recorded: boolean;
+  status: PaymentFailureStatus;
 }
 
 const unwrap = (response: any) => response?.data?.data ?? response?.data;
@@ -64,4 +82,19 @@ export const retryPayment = async (orderId: string): Promise<RazorpayOrder> => {
 /** POST /payments/verify — the backend checks the Razorpay signature */
 export const verifyPayment = async (payload: VerifyPaymentPayload, headers?: Record<string, string>): Promise<void> => {
   await api.post('/payments/verify', payload, headers ? { headers } : undefined);
+};
+
+/**
+ * POST /payments/failed — call only from Razorpay's `payment.failed` event, never from
+ * `modal.ondismiss` (closing the popup isn't a failure). Safe to call more than once for the
+ * same popup: the backend sends only one WhatsApp/email/push notification per order.
+ * Errors must never be shown to the customer — callers should catch and `console.warn` only.
+ */
+export const reportPaymentFailed = async (payload: ReportPaymentFailurePayload): Promise<ReportPaymentFailureResult> => {
+  const response = await api.post('/payments/failed', payload);
+  const data = unwrap(response) || {};
+  return {
+    recorded: !!data.recorded,
+    status: (data.status || 'NO_ATTEMPT') as PaymentFailureStatus,
+  };
 };
