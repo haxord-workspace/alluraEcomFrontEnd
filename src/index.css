@@ -162,6 +162,25 @@
   .allura-fade-slide-up { animation: none; }
 }
 
+/* Brand intro overlay logo: gentle fade + scale on entry */
+@keyframes allura-intro-logo {
+  0% { opacity: 0; transform: scale(0.92); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.allura-intro-logo {
+  animation: allura-intro-logo 450ms ease-out both;
+}
+.allura-intro-logo-reduced {
+  animation: allura-intro-logo-fade 250ms ease-out both;
+}
+@keyframes allura-intro-logo-fade {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .allura-intro-logo { animation: allura-intro-logo-fade 250ms ease-out both; }
+}
+
 /* Promotion countdown — subtle pulse once a promotion enters its final hour */
 @keyframes promo-countdown-pulse {
   0%, 100% { opacity: 1; }

@@ -87,5 +87,5 @@ export const getTrackingStatus = async (params: AnalyticsDateRangeParams = {}): 
  * backend call sites only, so it can never be spoofed by a frontend request.
  * Callers must treat this as fire-and-forget (see service/tracking.ts).
  */
-export const trackClientEvent = (event: ClientAnalyticsEvent): Promise<void> =>
-  api.post('/analytics/events', event).then(() => undefined);
+export const trackClientEvent = (event: ClientAnalyticsEvent, headers?: Record<string, string>): Promise<void> =>
+  api.post('/analytics/events', event, headers ? { headers } : undefined).then(() => undefined);

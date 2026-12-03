@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+﻿import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -80,24 +80,24 @@ export const HomePage: React.FC = () => {
   const touchStartX = useRef<number | null>(null);
   const touchEndX = useRef<number | null>(null);
 
-  // Dynamic paginated collections for Tile 1 and Tile 2 (limit=1 per call)
+  // Category carousel — infinite auto-scroll powered by hook
+  const { trackRef: categoryTrackRef, scrollByCards: scrollCategory, pauseAutoScroll: pauseCatAuto, resumeNow: resumeCatNow } = useCategoryCarousel(categories.length);
+
+  // Two editorial tiles — real admin-created collections (GET /store/collections), paged
+  // independently (page 1 and page 2). No hardcoded dummy fallback: a tile with no real
+  // collection behind it simply doesn't render.
   const [tile1Collection, setTile1Collection] = useState<StoreCollection | null>(null);
   const [tile2Collection, setTile2Collection] = useState<StoreCollection | null>(null);
   const [tile1Page, setTile1Page] = useState<number>(1);
   const [tile2Page, setTile2Page] = useState<number>(2);
   const [totalCollectionPages, setTotalCollectionPages] = useState<number>(1);
 
-  // Category carousel — infinite auto-scroll powered by hook
-  const { trackRef: categoryTrackRef, scrollByCards: scrollCategory, pauseAutoScroll: pauseCatAuto, scheduleResume: scheduleCatResume } = useCategoryCarousel(categories.length);
-
   const fetchTile1Collection = useCallback(async (pageNum: number) => {
     try {
       const res = await getStoreCollectionPage(pageNum, 1);
-      if (res.collections && res.collections.length > 0) {
-        setTile1Collection(res.collections[0]);
-        if (res.meta?.totalPages) {
-          setTotalCollectionPages(res.meta.totalPages);
-        }
+      setTile1Collection(res.collections && res.collections.length > 0 ? res.collections[0] : null);
+      if (res.meta?.totalPages) {
+        setTotalCollectionPages(res.meta.totalPages);
       }
     } catch (err) {
       console.warn('Failed to load tile 1 collection page:', err);
@@ -107,11 +107,9 @@ export const HomePage: React.FC = () => {
   const fetchTile2Collection = useCallback(async (pageNum: number) => {
     try {
       const res = await getStoreCollectionPage(pageNum, 1);
-      if (res.collections && res.collections.length > 0) {
-        setTile2Collection(res.collections[0]);
-        if (res.meta?.totalPages) {
-          setTotalCollectionPages(res.meta.totalPages);
-        }
+      setTile2Collection(res.collections && res.collections.length > 0 ? res.collections[0] : null);
+      if (res.meta?.totalPages) {
+        setTotalCollectionPages(res.meta.totalPages);
       }
     } catch (err) {
       console.warn('Failed to load tile 2 collection page:', err);
@@ -122,6 +120,70 @@ export const HomePage: React.FC = () => {
     fetchTile1Collection(1);
     fetchTile2Collection(2);
   }, [fetchTile1Collection, fetchTile2Collection]);
+
+  // Formats a real collection for display; returns null when there's no real collection to show
+  const formatTileItem = useCallback((col: StoreCollection | null, badgeFallback: string) => {
+    if (!col) return null;
+    const rawImg = typeof col.image === 'string' ? col.image : (col.image?.url || col.image?.thumbnailUrl);
+    return {
+      id: col.id || 'editorial-collection',
+      badge: col.isFeatured ? 'FEATURED COLLECTION' : badgeFallback,
+      title: col.name?.toUpperCase() || 'COLLECTION',
+      subtitle: col.description?.trim() || '',
+      image: rawImg || '',
+      ctaText: 'EXPLORE',
+      targetUrl: col.slug ? `/collections/${col.slug}` : `/shop?category=${encodeURIComponent(col.name)}`,
+    };
+  }, []);
+
+  const tile1Item = useMemo(() => formatTileItem(tile1Collection, 'SIGNATURE EDIT'), [formatTileItem, tile1Collection]);
+  const tile2Item = useMemo(() => formatTileItem(tile2Collection, 'FRESH DROPS'), [formatTileItem, tile2Collection]);
+
+  // Independent navigation handlers for Tile 1 (fetches next/prev page with limit=1)
+  const handlePrevTile1 = (e?: React.MouseEvent | React.TouchEvent) => {
+    if (e) {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+    }
+    const maxPages = totalCollectionPages > 0 ? totalCollectionPages : 1;
+    const prev = tile1Page <= 1 ? maxPages : tile1Page - 1;
+    setTile1Page(prev);
+    fetchTile1Collection(prev);
+  };
+
+  const handleNextTile1 = (e?: React.MouseEvent | React.TouchEvent) => {
+    if (e) {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+    }
+    const maxPages = totalCollectionPages > 0 ? totalCollectionPages : 1;
+    const next = tile1Page >= maxPages ? 1 : tile1Page + 1;
+    setTile1Page(next);
+    fetchTile1Collection(next);
+  };
+
+  // Independent navigation handlers for Tile 2 (fetches next/prev page with limit=1)
+  const handlePrevTile2 = (e?: React.MouseEvent | React.TouchEvent) => {
+    if (e) {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+    }
+    const maxPages = totalCollectionPages > 0 ? totalCollectionPages : 1;
+    const prev = tile2Page <= 1 ? maxPages : tile2Page - 1;
+    setTile2Page(prev);
+    fetchTile2Collection(prev);
+  };
+
+  const handleNextTile2 = (e?: React.MouseEvent | React.TouchEvent) => {
+    if (e) {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+    }
+    const maxPages = totalCollectionPages > 0 ? totalCollectionPages : 1;
+    const next = tile2Page >= maxPages ? 1 : tile2Page + 1;
+    setTile2Page(next);
+    fetchTile2Collection(next);
+  };
 
   useEffect(() => {
     getPublicFaqs()
@@ -174,138 +236,6 @@ export const HomePage: React.FC = () => {
   );
 
 
-
-  // Curated collections with luxury boutique styling
-  const CURATED_COLLECTIONS = useMemo(() => [
-    {
-      id: 'curated-bridal',
-      badge: 'HERITAGE BRIDAL',
-      title: 'BRIDAL COUTURE',
-      subtitle: 'Heritage bridal lehengas, bespoke zardozi embroidery, and timeless royal ensembles.',
-      image: '/images/shop-by-occasion/bridal.jpeg',
-      ctaText: 'EXPLORE',
-      targetUrl: '/collections/bridal',
-    },
-    {
-      id: 'curated-new-arrivals',
-      badge: 'FRESH DROPS',
-      title: 'NEW ARRIVALS',
-      subtitle: 'Fresh modest styles, handpicked for your celebratory wardrobe.',
-      image: '/images/editorial-banners/new-arrivals.jpeg',
-      ctaText: 'SHOP NOW',
-      targetUrl: '/shop?sort=new',
-    },
-    {
-      id: 'curated-allura-collection',
-      badge: 'SIGNATURE EDIT',
-      title: 'THE ALLURA COLLECTION',
-      subtitle: 'Curated modest couture designed in Kerala for discerning women worldwide.',
-      image: '/images/editorial-banners/allura-collection.jpeg',
-      ctaText: 'EXPLORE',
-      targetUrl: '/collections/festive-curation',
-    },
-    {
-      id: 'curated-festive-edit',
-      badge: 'CELEBRATION EDIT',
-      title: 'FESTIVE COLLECTION',
-      subtitle: 'Celebration-ready silhouettes crafted with rich silks, radiant zari, and hand-embroidery.',
-      image: '/images/shop-by-occasion/festive.jpeg',
-      ctaText: 'EXPLORE',
-      targetUrl: '/collections/festive-edit',
-    },
-    {
-      id: 'curated-modest-wear',
-      badge: 'CONTEMPORARY MODESTY',
-      title: 'MODEST SILHOUETTES',
-      subtitle: 'Structured modest co-ord sets, fluid pleated tunics, and graceful modest silhouettes.',
-      image: '/images/shop-by-occasion/modest-wear.jpeg',
-      ctaText: 'EXPLORE',
-      targetUrl: '/collections/modest-wear',
-    },
-    {
-      id: 'curated-party-wear',
-      badge: 'STATEMENT EVENINGS',
-      title: 'OCCASION COUTURE',
-      subtitle: 'Luxe embroidered gowns and festive modesty crafted to make an indelible impression.',
-      image: '/images/shop-by-occasion/party-wear.jpeg',
-      ctaText: 'EXPLORE',
-      targetUrl: '/collections/party-wear',
-    },
-  ], []);
-
-  // Helper to format a collection item for editorial display
-  const formatTileItem = useCallback((col: StoreCollection | null, fallbackIdx: number) => {
-    if (!col) {
-      return CURATED_COLLECTIONS[fallbackIdx % CURATED_COLLECTIONS.length];
-    }
-    const rawImg = typeof col.image === 'string'
-      ? col.image
-      : (col.image?.url || col.image?.thumbnailUrl);
-
-    const colTitle = col.name?.toUpperCase() || 'COLLECTION';
-    const colDesc = col.description?.trim();
-
-    return {
-      id: col.id || `api-col-${fallbackIdx}`,
-      badge: col.isFeatured ? 'FEATURED COLLECTION' : (fallbackIdx % 2 === 0 ? 'FRESH DROPS' : 'SIGNATURE EDIT'),
-      title: colTitle,
-      subtitle: colDesc || (fallbackIdx % 2 === 0
-        ? 'Fresh modest styles, handpicked for your celebratory wardrobe.'
-        : 'Curated modest couture designed in Kerala for discerning women worldwide.'),
-      image: rawImg || (fallbackIdx % 2 === 0 ? '/images/editorial-banners/new-arrivals.jpeg' : '/images/editorial-banners/allura-collection.jpeg'),
-      ctaText: fallbackIdx % 2 === 0 ? 'SHOP NOW' : 'EXPLORE',
-      targetUrl: col.slug ? `/collections/${col.slug}` : `/shop?category=${encodeURIComponent(col.name)}`,
-    };
-  }, [CURATED_COLLECTIONS]);
-
-  const tile1Item = useMemo(() => formatTileItem(tile1Collection, tile1Page - 1), [formatTileItem, tile1Collection, tile1Page]);
-  const tile2Item = useMemo(() => formatTileItem(tile2Collection, tile2Page - 1), [formatTileItem, tile2Collection, tile2Page]);
-
-  // Independent navigation handlers for Tile 1 (fetches next/prev page with limit=1)
-  const handlePrevTile1 = (e?: React.MouseEvent | React.TouchEvent) => {
-    if (e) {
-      e.preventDefault?.();
-      e.stopPropagation?.();
-    }
-    const maxPages = totalCollectionPages > 1 ? totalCollectionPages : CURATED_COLLECTIONS.length;
-    const prev = tile1Page <= 1 ? maxPages : tile1Page - 1;
-    setTile1Page(prev);
-    fetchTile1Collection(prev);
-  };
-
-  const handleNextTile1 = (e?: React.MouseEvent | React.TouchEvent) => {
-    if (e) {
-      e.preventDefault?.();
-      e.stopPropagation?.();
-    }
-    const maxPages = totalCollectionPages > 1 ? totalCollectionPages : CURATED_COLLECTIONS.length;
-    const next = tile1Page >= maxPages ? 1 : tile1Page + 1;
-    setTile1Page(next);
-    fetchTile1Collection(next);
-  };
-
-  // Independent navigation handlers for Tile 2 (fetches next/prev page with limit=1)
-  const handlePrevTile2 = (e?: React.MouseEvent | React.TouchEvent) => {
-    if (e) {
-      e.preventDefault?.();
-      e.stopPropagation?.();
-    }
-    const maxPages = totalCollectionPages > 1 ? totalCollectionPages : CURATED_COLLECTIONS.length;
-    const prev = tile2Page <= 1 ? maxPages : tile2Page - 1;
-    setTile2Page(prev);
-    fetchTile2Collection(prev);
-  };
-
-  const handleNextTile2 = (e?: React.MouseEvent | React.TouchEvent) => {
-    if (e) {
-      e.preventDefault?.();
-      e.stopPropagation?.();
-    }
-    const maxPages = totalCollectionPages > 1 ? totalCollectionPages : CURATED_COLLECTIONS.length;
-    const next = tile2Page >= maxPages ? 1 : tile2Page + 1;
-    setTile2Page(next);
-    fetchTile2Collection(next);
-  };
 
   // Dynamic slides populated strictly from active Admin Hero Banners (no dummy mock slides)
   const heroSlides = activeHeroBanners.map((b) => {
@@ -585,7 +515,7 @@ export const HomePage: React.FC = () => {
               className="flex items-start gap-3 sm:gap-6 py-2 will-change-transform"
               style={{ width: 'max-content' }}
               onMouseEnter={pauseCatAuto}
-              onMouseLeave={scheduleCatResume}
+              onMouseLeave={resumeCatNow}
             >
               {/* Render categories twice for seamless infinite loop */}
               {[...categories, ...categories].map((cat, idx) => {
@@ -650,16 +580,18 @@ export const HomePage: React.FC = () => {
         <PromotionsSection />
       </PromotionsErrorBoundary>
 
-      {/* 3. SIGNATURE COLLECTIONS / EDITORIAL SHOWCASE (Two dynamic tiles with independent <> navigation) */}
-      <section className="max-w-7xl mx-auto px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 max-md:gap-4">
-          {/* Tile 1 */}
-          {tile1Item && (() => {
-            return (
-              <div className="relative group rounded-2xl sm:rounded-3xl overflow-hidden shadow-md border border-[#561C08]/15 bg-[#561C08] select-none">
+      {/* 3. SIGNATURE COLLECTIONS — two real admin collections (GET /store/collections), each independently
+          paged. No hardcoded dummy data: a tile with no real collection behind it doesn't render, and the
+          remaining tile spans the full row instead of leaving an empty column. */}
+      {(tile1Item || tile2Item) && (
+        <section className="max-w-7xl mx-auto px-6 lg:px-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 max-md:gap-4">
+            {/* Tile 1 */}
+            {tile1Item && (
+              <div className={`relative group rounded-2xl sm:rounded-3xl overflow-hidden shadow-md border border-[#561C08]/15 bg-[#561C08] select-none ${!tile2Item ? 'md:col-span-2' : ''}`}>
                 <Link
                   to={tile1Item.targetUrl}
-                  className="relative aspect-[16/10] sm:aspect-[16/9] md:aspect-[16/10] block overflow-hidden"
+                  className={`relative block overflow-hidden ${!tile2Item ? 'aspect-[16/9] sm:aspect-[21/9]' : 'aspect-[16/10] sm:aspect-[16/9] md:aspect-[16/10]'}`}
                 >
                   {tile1Item.image ? (
                     <img
@@ -672,8 +604,7 @@ export const HomePage: React.FC = () => {
                     <div className="w-full h-full bg-gradient-to-br from-[#561C08] via-[#7A280F] to-[#3D1406]" />
                   )}
 
-                  {/* Luxury bottom gradient overlay matching the reference screenshot */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#260E06]/95 via-[#260E06]/40 to-transparent flex flex-col justify-end p-5 sm:p-8 md:p-10 px-5 sm:px-16 md:px-16 text-white space-y-1.5 sm:space-y-2 pointer-events-none">
+                  <div className="absolute inset-0 flex flex-col justify-end p-5 sm:p-8 md:p-10 px-5 sm:px-16 md:px-16 text-white space-y-1.5 sm:space-y-2 pointer-events-none [text-shadow:0_1px_6px_rgba(0,0,0,0.65)]">
                     {tile1Item.badge && (
                       <span className="inline-block text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.25em] text-[#E2C299] mb-0.5 sm:mb-1">
                         {tile1Item.badge}
@@ -696,44 +627,43 @@ export const HomePage: React.FC = () => {
                   </div>
                 </Link>
 
-                {/* Bottom-Right '<' and '>' Navigation Buttons for Tile 1 (Mobile & Laptop) */}
-                <div className="absolute right-4 sm:right-6 bottom-4 sm:bottom-6 z-30 flex items-center gap-2 pointer-events-auto">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handlePrevTile1(e);
-                    }}
-                    aria-label="Previous collection in Tile 1"
-                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#200E07]/85 hover:bg-[#200E07] text-white backdrop-blur-md border border-white/25 flex items-center justify-center shadow-xl transition-all hover:scale-105 active:scale-95 cursor-pointer"
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handleNextTile1(e);
-                    }}
-                    aria-label="Next collection in Tile 1"
-                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#200E07]/85 hover:bg-[#200E07] text-white backdrop-blur-md border border-white/25 flex items-center justify-center shadow-xl transition-all hover:scale-105 active:scale-95 cursor-pointer"
-                  >
-                    <ChevronRight size={18} />
-                  </button>
-                </div>
+                {totalCollectionPages > 1 && (
+                  <div className="absolute right-4 sm:right-6 bottom-4 sm:bottom-6 z-30 flex items-center gap-2 pointer-events-auto">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handlePrevTile1(e);
+                      }}
+                      aria-label="Previous collection in Tile 1"
+                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#200E07]/85 hover:bg-[#200E07] text-white backdrop-blur-md border border-white/25 flex items-center justify-center shadow-xl transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                    >
+                      <ChevronLeft size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleNextTile1(e);
+                      }}
+                      aria-label="Next collection in Tile 1"
+                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#200E07]/85 hover:bg-[#200E07] text-white backdrop-blur-md border border-white/25 flex items-center justify-center shadow-xl transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                    >
+                      <ChevronRight size={18} />
+                    </button>
+                  </div>
+                )}
               </div>
-            );
-          })()}
+            )}
 
-          {/* Tile 2 */}
-          {tile2Item && (() => {
-            return (
-              <div className="relative group rounded-2xl sm:rounded-3xl overflow-hidden shadow-md border border-[#561C08]/15 bg-[#561C08] select-none">
+            {/* Tile 2 */}
+            {tile2Item && (
+              <div className={`relative group rounded-2xl sm:rounded-3xl overflow-hidden shadow-md border border-[#561C08]/15 bg-[#561C08] select-none ${!tile1Item ? 'md:col-span-2' : ''}`}>
                 <Link
                   to={tile2Item.targetUrl}
-                  className="relative aspect-[16/10] sm:aspect-[16/9] md:aspect-[16/10] block overflow-hidden"
+                  className={`relative block overflow-hidden ${!tile1Item ? 'aspect-[16/9] sm:aspect-[21/9]' : 'aspect-[16/10] sm:aspect-[16/9] md:aspect-[16/10]'}`}
                 >
                   {tile2Item.image ? (
                     <img
@@ -746,8 +676,7 @@ export const HomePage: React.FC = () => {
                     <div className="w-full h-full bg-gradient-to-br from-[#561C08] via-[#7A280F] to-[#3D1406]" />
                   )}
 
-                  {/* Luxury bottom gradient overlay matching the reference screenshot */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#260E06]/95 via-[#260E06]/40 to-transparent flex flex-col justify-end p-5 sm:p-8 md:p-10 px-5 sm:px-16 md:px-16 text-white space-y-1.5 sm:space-y-2 pointer-events-none">
+                  <div className="absolute inset-0 flex flex-col justify-end p-5 sm:p-8 md:p-10 px-5 sm:px-16 md:px-16 text-white space-y-1.5 sm:space-y-2 pointer-events-none [text-shadow:0_1px_6px_rgba(0,0,0,0.65)]">
                     {tile2Item.badge && (
                       <span className="inline-block text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.25em] text-[#E2C299] mb-0.5 sm:mb-1">
                         {tile2Item.badge}
@@ -770,38 +699,39 @@ export const HomePage: React.FC = () => {
                   </div>
                 </Link>
 
-                {/* Bottom-Right '<' and '>' Navigation Buttons for Tile 2 (Mobile & Laptop) */}
-                <div className="absolute right-4 sm:right-6 bottom-4 sm:bottom-6 z-30 flex items-center gap-2 pointer-events-auto">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handlePrevTile2(e);
-                    }}
-                    aria-label="Previous collection in Tile 2"
-                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#200E07]/85 hover:bg-[#200E07] text-white backdrop-blur-md border border-white/25 flex items-center justify-center shadow-xl transition-all hover:scale-105 active:scale-95 cursor-pointer"
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handleNextTile2(e);
-                    }}
-                    aria-label="Next collection in Tile 2"
-                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#200E07]/85 hover:bg-[#200E07] text-white backdrop-blur-md border border-white/25 flex items-center justify-center shadow-xl transition-all hover:scale-105 active:scale-95 cursor-pointer"
-                  >
-                    <ChevronRight size={18} />
-                  </button>
-                </div>
+                {totalCollectionPages > 1 && (
+                  <div className="absolute right-4 sm:right-6 bottom-4 sm:bottom-6 z-30 flex items-center gap-2 pointer-events-auto">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handlePrevTile2(e);
+                      }}
+                      aria-label="Previous collection in Tile 2"
+                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#200E07]/85 hover:bg-[#200E07] text-white backdrop-blur-md border border-white/25 flex items-center justify-center shadow-xl transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                    >
+                      <ChevronLeft size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleNextTile2(e);
+                      }}
+                      aria-label="Next collection in Tile 2"
+                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#200E07]/85 hover:bg-[#200E07] text-white backdrop-blur-md border border-white/25 flex items-center justify-center shadow-xl transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                    >
+                      <ChevronRight size={18} />
+                    </button>
+                  </div>
+                )}
               </div>
-            );
-          })()}
-        </div>
-      </section>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* 4. BEST SELLERS PRODUCT GRID */}
       {isLoadingProducts && bestSellers.length === 0 ? (
