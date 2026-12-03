@@ -1,4 +1,5 @@
 import { trackClientEvent } from './analytics';
+import { newMetaEventId, metaHeaders, trackMetaEvent } from '../utils/metaPixel';
 import type { Product } from '../types';
 import type { ClientAnalyticsEvent, ClientAnalyticsEventName } from '../types/analytics';
 
@@ -112,7 +113,8 @@ const sendEvent = (
   eventName: ClientAnalyticsEventName,
   dedupeKey: string,
   extra: Omit<ClientAnalyticsEvent, 'eventName' | 'eventId' | 'sessionId' | 'anonymousId' | 'page'> = {},
-  pathOverride?: string
+  pathOverride?: string,
+  metaEventId?: string
 ): void => {
   try {
     if (!trackingEnabled || typeof window === 'undefined') return;
@@ -128,7 +130,8 @@ const sendEvent = (
       ...extra,
     };
 
-    void trackClientEvent(payload).catch((err: any) => {
+    // Same event ID as the Meta Pixel fire, so the backend can dedupe its CAPI copy (x-meta-* headers)
+    void trackClientEvent(payload, metaEventId ? metaHeaders(metaEventId) : undefined).catch((err: any) => {
       if (err?.response?.status === 429) {
         rateLimitedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
       }
@@ -144,13 +147,22 @@ export const trackStorefrontPageView = (pathname: string): void => {
   sendEvent('PAGE_VIEW', pathname, {}, pathname);
 };
 
-/** Track a product detail or quick-view impression (VIEW_CONTENT). */
+/** Track a product detail or quick-view impression (VIEW_CONTENT). Fires once per product id + source. */
 export const trackProductView = (
   product: Pick<Product, 'id' | 'name' | 'sku' | 'categoryId' | 'price'>,
   source: 'pdp' | 'quick_view' = 'pdp'
 ): void => {
   if (!product?.id) return;
   const price = typeof product.price === 'number' && Number.isFinite(product.price) ? product.price : undefined;
+
+  // One event id shared by the Pixel and the backend's VIEW_CONTENT call, for Meta's dedup
+  const metaEventId = newMetaEventId();
+  trackMetaEvent('ViewContent', {
+    content_ids: [product.sku || product.id],
+    content_name: product.name,
+    content_type: 'product',
+    ...(price !== undefined ? { value: price, currency: 'INR' } : {}),
+  }, metaEventId);
 
   sendEvent('VIEW_CONTENT', `${source}:${product.id}`, {
     product: {
@@ -161,7 +173,7 @@ export const trackProductView = (
     },
     ...(price !== undefined ? { value: price, currency: 'INR' } : {}),
     metadata: { source },
-  });
+  }, undefined, metaEventId);
 };
 
 /** Track viewing the shopping bag page or drawer (VIEW_CART). */
