@@ -48,7 +48,7 @@ export interface AdminProductVariant {
   sku: string;
   barcode?: { value: string; type: string } | null;
   attributes: { color?: string; size?: string;[key: string]: any };
-  pricing: { mrp: number; sellingPrice: number; currency: string };
+  pricing: { mrp: number; sellingPrice: number; costPrice?: number | null; currency: string };
   status: 'ACTIVE' | 'INACTIVE' | string;
   images?: { url: string; isPrimary?: boolean; alt?: string }[];
   createdAt?: string;
@@ -67,6 +67,7 @@ export interface AdminProduct {
   pricing: {
     mrp: number;
     sellingPrice: number;
+    costPrice?: number | null;
     currency: string;
   };
   status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';

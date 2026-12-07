@@ -71,7 +71,7 @@ const EMPTY_FORM = {
   description: '',
   shortDescription: '',
   categoryId: '',
-  pricing: { mrp: 0, sellingPrice: 0, currency: 'INR' },
+  pricing: { mrp: 0, sellingPrice: 0, currency: 'INR' } as { mrp: number; sellingPrice: number; costPrice?: number; currency: string },
   status: 'ACTIVE' as AdminProduct['status'],
   images: [] as { url: string; isPrimary?: boolean }[],
   variants: [] as VariantRow[],
@@ -394,6 +394,7 @@ export const AdminProductsPage: React.FC = () => {
       pricing: {
         mrp: product.pricing.mrp,
         sellingPrice: product.pricing.sellingPrice,
+        costPrice: product.pricing.costPrice ?? undefined,
         currency: product.pricing.currency || 'INR',
       },
       status: product.status,
@@ -835,6 +836,7 @@ export const AdminProductsPage: React.FC = () => {
                   <th className="p-4">Product Details</th>
                   <th className="p-4">Supplier</th>
                   <th className="p-4">Selling Price</th>
+                  <th className="p-4">Wholesale Rate</th>
                   <th className="p-4">MRP</th>
                   <th className="p-4">Status</th>
                   <th className="p-4 text-right">Actions</th>
@@ -931,6 +933,15 @@ export const AdminProductsPage: React.FC = () => {
                         })()}
                       </td>
                       <td className="p-4">
+                        {product.pricing.costPrice != null ? (
+                          <p className="font-bold text-[#561C08]">
+                            ₹ {product.pricing.costPrice.toLocaleString('en-IN')}
+                          </p>
+                        ) : (
+                          <span className="text-stone-400">—</span>
+                        )}
+                      </td>
+                      <td className="p-4">
                         <p className="text-stone-400 line-through text-[11px]">
                           {product.pricing.currency === 'INR' ? '₹' : product.pricing.currency}{' '}
                           {product.pricing.mrp.toLocaleString('en-IN')}
@@ -1001,7 +1012,7 @@ export const AdminProductsPage: React.FC = () => {
                 })}
                 {!isLoading && filteredAndSorted.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="p-12 text-center text-stone-500 space-y-2">
+                    <td colSpan={8} className="p-12 text-center text-stone-500 space-y-2">
                       <p>No products found matching your search and filter criteria.</p>
                       {(searchQuery || selectedStatus !== 'All' || selectedSupplier) && (
                         <button
@@ -1127,7 +1138,7 @@ export const AdminProductsPage: React.FC = () => {
             {/* Pricing */}
             <div>
               <label className="block text-[10px] uppercase font-bold text-stone-500 mb-2">Pricing</label>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-4 gap-3">
                 <div>
                   <label className="block text-[10px] text-stone-400 mb-1">MRP *</label>
                   <input
@@ -1177,6 +1188,24 @@ export const AdminProductsPage: React.FC = () => {
                     {/* <option value="USD">USD ($)</option>
                       <option value="AED">AED</option> */}
                   </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] text-stone-400 mb-1">Wholesale Rate (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={formData.pricing.costPrice ?? ''}
+                    onChange={e => setFormData({
+                      ...formData,
+                      pricing: {
+                        ...formData.pricing,
+                        costPrice: e.target.value === '' ? undefined : parseFloat(e.target.value) || 0,
+                      },
+                    })}
+                    className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-stone-800"
+                  />
+                  <p className="text-[10px] text-stone-400 mt-1">Price paid to the wholesaler. Only visible to admins.</p>
                 </div>
               </div>
               {priceExceedsMrp && (

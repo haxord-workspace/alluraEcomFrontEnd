@@ -392,6 +392,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                     {!isCollapsed && <span>Notifications Hub</span>}
                   </NavLink>
                 )}
+                {can('push_email_alerts', 'view') && (
+                  <NavLink to="/admin/whatsapp-campaigns" className={navLinkClass}>
+                    <MessageSquare size={15} />
+                    {!isCollapsed && <span>WhatsApp Campaigns</span>}
+                  </NavLink>
+                )}
               </div>
             )}
           </div>
