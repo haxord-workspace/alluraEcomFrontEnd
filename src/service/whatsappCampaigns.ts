@@ -11,6 +11,7 @@ import type {
   WhatsAppRecipientList,
   WhatsAppAudience,
   WhatsAppAudiencePreview,
+  WhatsAppCampaignPreview,
 } from '../types/whatsappCampaign';
 
 // -----------------------------------------------------------------------------
@@ -34,33 +35,109 @@ export const whatsappCampaignErrorCode = (error: any): string | undefined =>
 /** The module isn't deployed on this environment yet — endpoints 404 until then */
 export const isNotDeployed = (error: any): boolean => error?.response?.status === 404;
 
-const mapCampaign = (raw: any): WhatsAppCampaign => ({
-  id: raw?.id || raw?._id || '',
-  name: raw?.name || '',
-  templateName: raw?.templateName || '',
-  templateLanguage: raw?.templateLanguage || '',
-  headerMediaUrl: raw?.headerMediaUrl ?? null,
-  headerText: raw?.headerText ?? null,
-  bodyValues: Array.isArray(raw?.bodyValues) ? raw.bodyValues : [],
-  buttonValues: Array.isArray(raw?.buttonValues) ? raw.buttonValues : undefined,
-  couponCode: raw?.couponCode ?? null,
-  audience: raw?.audience || { type: 'ALL' },
-  status: String(raw?.status || 'DRAFT').toUpperCase() as WhatsAppCampaign['status'],
-  scheduledAt: raw?.scheduledAt ?? null,
-  pausedUntil: raw?.pausedUntil ?? null,
-  lastError: raw?.lastError ?? null,
-  stats: {
-    total: Number(raw?.stats?.total ?? 0),
-    sent: Number(raw?.stats?.sent ?? 0),
-    delivered: Number(raw?.stats?.delivered ?? 0),
-    read: Number(raw?.stats?.read ?? 0),
-    failed: Number(raw?.stats?.failed ?? 0),
-    pending: raw?.stats?.pending != null ? Number(raw.stats.pending) : undefined,
-  },
-  preview: raw?.preview,
-  createdAt: raw?.createdAt,
-  updatedAt: raw?.updatedAt,
-});
+/** "2026-12-07T00:00:00.000Z" -> "2026-12-07"; already-short values pass through unchanged. */
+const toDateOnly = (value?: string | null): string | undefined => {
+  if (!value) return undefined;
+  const s = String(value);
+  return s.length >= 10 ? s.slice(0, 10) : s;
+};
+
+/**
+ * Fills {{n}} with the saved values against the server's templateSnapshot, so the report page
+ * (and any campaign whose `preview` the server omitted) has something real to render instead of
+ * guessing. This never substitutes `{name}` — that placeholder is left as-is; only the live editor
+ * preview (WhatsAppPreview.tsx) swaps it for a sample name, since that one is explicitly a preview.
+ */
+const buildPreviewFromSnapshot = (
+  snapshot: WhatsAppTemplate | null | undefined,
+  bodyValues: string[],
+  headerMediaUrl?: string | null,
+  headerText?: string | null
+): WhatsAppCampaignPreview | undefined => {
+  if (!snapshot?.body?.text) return undefined;
+  let body = snapshot.body.text;
+  (bodyValues || []).forEach((value, i) => {
+    body = body.split(`{{${i + 1}}}`).join(value ?? '');
+  });
+  const headerFormat = snapshot.header?.format;
+  const header =
+    headerFormat === 'IMAGE'
+      ? headerMediaUrl || undefined
+      : headerFormat === 'TEXT'
+        ? headerText || snapshot.header?.text || undefined
+        : undefined;
+  return {
+    header,
+    headerFormat,
+    body,
+    footer: snapshot.footer,
+    buttons: Array.isArray(snapshot.buttons) ? snapshot.buttons : [],
+  };
+};
+
+/**
+ * Normalizes a raw campaign (list row or detail) into a fully-typed, crash-safe shape:
+ * stats default to 0, buttons/bodyValues default to [], nullable dates stay null (never thrown
+ * into `new Date()` unchecked), `audience.signedUpAfter` is sliced to YYYY-MM-DD for date inputs,
+ * and `preview` is built client-side from `templateSnapshot` whenever the server didn't send one.
+ * Used by every campaign-returning call (list, detail, create, update, send, cancel) so the report
+ * page and the edit form always see the same shape.
+ */
+export const normalizeCampaign = (raw: any): WhatsAppCampaign => {
+  const templateSnapshot: WhatsAppTemplate | null = raw?.templateSnapshot || null;
+  const bodyValues = Array.isArray(raw?.bodyValues) ? raw.bodyValues : [];
+  const headerMediaUrl = raw?.headerMediaUrl ?? null;
+  const headerText = raw?.headerText ?? null;
+
+  // headerFormat is ALWAYS derived from templateSnapshot.header.format, never trusted raw from
+  // the server's preview payload — the snapshot is the one source of truth for what kind of
+  // header this template has (IMAGE/TEXT/NONE).
+  const derivedHeaderFormat = templateSnapshot?.header?.format;
+
+  const rawPreview = raw?.preview && typeof raw.preview === 'object' ? raw.preview : null;
+  const preview: WhatsAppCampaignPreview | undefined = rawPreview
+    ? {
+      header: rawPreview.header ?? undefined,
+      headerFormat: derivedHeaderFormat,
+      body: rawPreview.body || '',
+      footer: rawPreview.footer ?? undefined,
+      buttons: Array.isArray(rawPreview.buttons) ? rawPreview.buttons : [],
+    }
+    : buildPreviewFromSnapshot(templateSnapshot, bodyValues, headerMediaUrl, headerText);
+
+  return {
+    id: raw?.id || raw?._id || '',
+    name: raw?.name || '',
+    templateName: raw?.templateName || templateSnapshot?.name || '',
+    templateLanguage: raw?.templateLanguage || templateSnapshot?.language || '',
+    templateSnapshot,
+    headerMediaUrl,
+    headerText,
+    bodyValues,
+    buttonValues: Array.isArray(raw?.buttonValues) ? raw.buttonValues : [],
+    couponCode: raw?.couponCode ?? null,
+    audience: {
+      type: raw?.audience?.type || 'ALL',
+      inactiveDays: raw?.audience?.inactiveDays,
+      signedUpAfter: toDateOnly(raw?.audience?.signedUpAfter),
+    },
+    status: String(raw?.status || 'DRAFT').toUpperCase() as WhatsAppCampaign['status'],
+    scheduledAt: raw?.scheduledAt ?? null,
+    pausedUntil: raw?.pausedUntil ?? null,
+    lastError: raw?.lastError ?? null,
+    stats: {
+      total: Number(raw?.stats?.total ?? 0),
+      sent: Number(raw?.stats?.sent ?? 0),
+      delivered: Number(raw?.stats?.delivered ?? 0),
+      read: Number(raw?.stats?.read ?? 0),
+      failed: Number(raw?.stats?.failed ?? 0),
+      pending: raw?.stats?.pending != null ? Number(raw.stats.pending) : undefined,
+    },
+    preview,
+    createdAt: raw?.createdAt,
+    updatedAt: raw?.updatedAt,
+  };
+};
 
 const cleanParams = (params?: Record<string, any>) =>
   Object.fromEntries(Object.entries(params || {}).filter(([, v]) => v !== undefined && v !== ''));
@@ -103,7 +180,7 @@ export const getWhatsAppCampaigns = async (
   });
   const data = unwrap(response);
   const list = Array.isArray(data) ? data : data?.campaigns || data?.items || [];
-  const campaigns = (Array.isArray(list) ? list : []).map(mapCampaign);
+  const campaigns = (Array.isArray(list) ? list : []).map(normalizeCampaign);
   const meta = response?.data?.meta || data?.meta || {};
   return {
     campaigns,
@@ -119,14 +196,28 @@ export const getWhatsAppCampaigns = async (
 /** GET /admin/whatsapp-marketing/campaigns/{id} */
 export const getWhatsAppCampaign = async (id: string): Promise<WhatsAppCampaign> => {
   const response = await adminApi.get(`/admin/whatsapp-marketing/campaigns/${id}`);
-  return mapCampaign(unwrap(response));
+  return normalizeCampaign(unwrap(response));
 };
 
 /** POST /admin/whatsapp-marketing/campaigns */
 export const createWhatsAppCampaign = async (input: WhatsAppCampaignInput): Promise<WhatsAppCampaign> => {
   const response = await adminApi.post('/admin/whatsapp-marketing/campaigns', omitUndefined(input));
-  return mapCampaign(unwrap(response));
+  return normalizeCampaign(unwrap(response));
 };
+
+/** Duplicates a campaign as a new DRAFT via POST /campaigns, reusing its content and audience. */
+export const duplicateWhatsAppCampaign = async (source: WhatsAppCampaign): Promise<WhatsAppCampaign> =>
+  createWhatsAppCampaign({
+    name: `${source.name} (copy)`,
+    templateName: source.templateName,
+    templateLanguage: source.templateLanguage,
+    headerMediaUrl: source.headerMediaUrl || undefined,
+    headerText: source.headerText || undefined,
+    bodyValues: source.bodyValues,
+    buttonValues: source.buttonValues.length ? source.buttonValues : undefined,
+    couponCode: source.couponCode || undefined,
+    audience: source.audience,
+  });
 
 /** PATCH /admin/whatsapp-marketing/campaigns/{id} — DRAFT only; send only changed fields */
 export const updateWhatsAppCampaign = async (
@@ -134,7 +225,7 @@ export const updateWhatsAppCampaign = async (
   updates: Partial<WhatsAppCampaignInput>
 ): Promise<WhatsAppCampaign> => {
   const response = await adminApi.patch(`/admin/whatsapp-marketing/campaigns/${id}`, omitUndefined(updates));
-  return mapCampaign(unwrap(response));
+  return normalizeCampaign(unwrap(response));
 };
 
 /** DELETE /admin/whatsapp-marketing/campaigns/{id} — DRAFT, CANCELLED or FAILED only */
@@ -153,13 +244,13 @@ export const sendWhatsAppCampaign = async (id: string, scheduledAt?: string): Pr
     `/admin/whatsapp-marketing/campaigns/${id}/send`,
     scheduledAt ? { scheduledAt } : {}
   );
-  return mapCampaign(unwrap(response));
+  return normalizeCampaign(unwrap(response));
 };
 
 /** POST /admin/whatsapp-marketing/campaigns/{id}/cancel */
 export const cancelWhatsAppCampaign = async (id: string): Promise<WhatsAppCampaign> => {
   const response = await adminApi.post(`/admin/whatsapp-marketing/campaigns/${id}/cancel`);
-  return mapCampaign(unwrap(response));
+  return normalizeCampaign(unwrap(response));
 };
 
 export interface WhatsAppRecipientListParams {
@@ -202,6 +293,7 @@ export const previewWhatsAppAudience = async (audience: WhatsAppAudience): Promi
     noPhone: Number(data.noPhone ?? 0),
     optedOutByReply: Number(data.optedOutByReply ?? 0),
     duplicatePhone: Number(data.duplicatePhone ?? 0),
+    unsupportedCountry: data.unsupportedCountry != null ? Number(data.unsupportedCountry) : undefined,
   };
 };
 

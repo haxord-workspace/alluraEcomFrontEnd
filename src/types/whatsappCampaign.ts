@@ -82,6 +82,7 @@ export interface WhatsAppAudiencePreview {
   noPhone: number;
   optedOutByReply: number;
   duplicatePhone: number;
+  unsupportedCountry?: number;
 }
 
 export interface WhatsAppButtonValue {
@@ -91,9 +92,11 @@ export interface WhatsAppButtonValue {
 
 export interface WhatsAppCampaignPreview {
   header?: string;
+  /** Lets the UI render `header` without guessing from its content (never undefined-call-on-string). */
+  headerFormat?: 'IMAGE' | 'TEXT' | 'NONE' | string;
   body: string;
   footer?: string;
-  buttons?: WhatsAppTemplateButton[];
+  buttons: WhatsAppTemplateButton[];
 }
 
 export interface WhatsAppCampaignStats {
@@ -110,10 +113,17 @@ export interface WhatsAppCampaign {
   name: string;
   templateName: string;
   templateLanguage: string;
+  /**
+   * The server's copy of the template as it was when the campaign was created/sent
+   * (name, language, category, status, parameterFormat, header, body, buttons, footer, supported).
+   * Used as the source of truth for rendering a saved campaign — the live /templates list can
+   * change (re-approved, renamed, removed) after the fact, and the report page must not depend on it.
+   */
+  templateSnapshot?: WhatsAppTemplate | null;
   headerMediaUrl?: string | null;
   headerText?: string | null;
   bodyValues: string[];
-  buttonValues?: WhatsAppButtonValue[];
+  buttonValues: WhatsAppButtonValue[];
   couponCode?: string | null;
   audience: WhatsAppAudience;
   status: WhatsAppCampaignStatus;
@@ -121,6 +131,7 @@ export interface WhatsAppCampaign {
   pausedUntil?: string | null;
   lastError?: string | null;
   stats: WhatsAppCampaignStats;
+  /** Always present after normalizeCampaign() — built client-side from templateSnapshot when the server omits it. */
   preview?: WhatsAppCampaignPreview;
   createdAt?: string;
   updatedAt?: string;
