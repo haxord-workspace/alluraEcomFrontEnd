@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Loader2, Search, Copy, Check, ChevronDown, ChevronUp } from 'lucide-react';
 import { StatusBadge } from '../../common/StatusBadge';
 import { AdminPagination } from '../AdminPagination';
 import { getWhatsAppRecipients, whatsappCampaignErrorMessage } from '../../../service/whatsappCampaigns';
@@ -20,17 +20,50 @@ const TABS: { key: 'All' | 'DELIVERED' | 'READ' | 'FAILED'; label: string }[] = 
 
 const PAGE_SIZE = 50;
 
-const META_131049 = 'Meta limited offers to this customer (too many recent marketing messages)';
+/** Known Meta error codes mapped to a friendly, non-alarming explanation. */
+const ERROR_CODE_MESSAGES: Record<string, string> = {
+  '131049': 'Meta limited offers to this customer (too many recent marketing messages). This is normal and is not retried.',
+  '131026': "This customer's number can't receive WhatsApp messages right now.",
+  '131047': 'More than 24 hours passed since this customer last replied, so a template message was required (already sent as one).',
+  '132000': "This template wasn't approved for this customer's language.",
+  '470': 'This customer has not opted in to receive marketing messages in the last 24h re-engagement window.',
+};
 
 const reasonFor = (recipient: WhatsAppRecipient): string => {
-  if (String(recipient.errorCode) === '131049') return META_131049;
-  return recipient.reason || '—';
+  const code = recipient.errorCode != null ? String(recipient.errorCode) : '';
+  if (code && ERROR_CODE_MESSAGES[code]) return ERROR_CODE_MESSAGES[code];
+  return recipient.reason || (code ? `Error ${code}` : '—');
 };
 
 const formatTime = (value?: string) => {
   if (!value) return '—';
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? value : d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+};
+
+const CopyButton: React.FC<{ value: string }> = ({ value }) => {
+  const [copied, setCopied] = useState(false);
+  if (!value) return null;
+  return (
+    <button
+      type="button"
+      onClick={async e => {
+        e.stopPropagation();
+        try {
+          await navigator.clipboard.writeText(value);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1200);
+        } catch {
+          // Clipboard unavailable — silently no-op.
+        }
+      }}
+      aria-label="Copy phone number"
+      title="Copy phone number"
+      className="p-1 text-stone-400 hover:text-stone-700 rounded"
+    >
+      {copied ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
+    </button>
+  );
 };
 
 /** Paginated recipient list with All/Delivered/Read/Failed tabs; cards on mobile, a table from sm up. */
@@ -41,6 +74,8 @@ export const RecipientsTable: React.FC<RecipientsTableProps> = ({ campaignId, re
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [reasonsOpen, setReasonsOpen] = useState(true);
 
   useEffect(() => {
     setPage(1);
@@ -68,22 +103,82 @@ export const RecipientsTable: React.FC<RecipientsTableProps> = ({ campaignId, re
     };
   }, [campaignId, tab, page, refreshKey]);
 
+  // Client-side filter, scoped to the recipients already loaded on this page
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return recipients;
+    return recipients.filter(r => (r.name || '').toLowerCase().includes(q) || (r.phone || '').includes(q));
+  }, [recipients, search]);
+
+  // Grouped failure reasons, for the "Failed" tab only
+  const failureGroups = useMemo(() => {
+    if (tab !== 'FAILED') return [];
+    const groups = new Map<string, { message: string; count: number }>();
+    recipients.forEach(r => {
+      const code = r.errorCode != null ? String(r.errorCode) : 'unknown';
+      const message = reasonFor(r);
+      const existing = groups.get(code);
+      if (existing) existing.count += 1;
+      else groups.set(code, { message, count: 1 });
+    });
+    return Array.from(groups.entries())
+      .map(([code, v]) => ({ code, ...v }))
+      .sort((a, b) => b.count - a.count);
+  }, [recipients, tab]);
+
   return (
     <div className="bg-white border border-stone-200 rounded-2xl overflow-hidden shadow-xs">
-      <div className="flex gap-1 p-2 border-b border-stone-200 overflow-x-auto">
-        {TABS.map(t => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setTab(t.key)}
-            className={`px-3 py-2 min-h-[44px] text-xs font-sans font-semibold rounded-lg whitespace-nowrap ${
-              tab === t.key ? 'bg-stone-900 text-white' : 'text-stone-500 hover:bg-stone-50'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2 p-2 border-b border-stone-200">
+        <div className="flex gap-1 overflow-x-auto">
+          {TABS.map(t => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key)}
+              className={`px-3 py-2 min-h-[44px] text-xs font-sans font-semibold rounded-lg whitespace-nowrap ${
+                tab === t.key ? 'bg-stone-900 text-white' : 'text-stone-500 hover:bg-stone-50'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="relative flex-1 min-w-[160px]">
+          <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search name or phone (this page)"
+            aria-label="Search recipients on this page"
+            style={{ fontSize: 16 }}
+            className="w-full min-h-[44px] pl-8 pr-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-800"
+          />
+        </div>
       </div>
+
+      {tab === 'FAILED' && failureGroups.length > 0 && (
+        <div className="border-b border-stone-200 bg-rose-50/40">
+          <button
+            type="button"
+            onClick={() => setReasonsOpen(o => !o)}
+            className="w-full flex items-center justify-between px-4 py-2.5 min-h-[44px] text-xs font-sans font-semibold text-rose-900"
+          >
+            <span>Failure reasons ({failureGroups.length})</span>
+            {reasonsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
+          {reasonsOpen && (
+            <ul className="px-4 pb-3 space-y-1 text-xs font-sans text-rose-800">
+              {failureGroups.map(g => (
+                <li key={g.code} className="flex items-start justify-between gap-3">
+                  <span className="flex-1">{g.message}</span>
+                  <span className="font-mono font-bold shrink-0">{g.count}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {isLoading ? (
         <div className="p-10 text-center text-stone-500">
@@ -92,19 +187,24 @@ export const RecipientsTable: React.FC<RecipientsTableProps> = ({ campaignId, re
         </div>
       ) : error ? (
         <p className="p-10 text-center text-xs font-sans text-rose-600">{error}</p>
-      ) : recipients.length === 0 ? (
-        <p className="p-10 text-center text-xs font-sans text-stone-500">No recipients in this tab yet.</p>
+      ) : filtered.length === 0 ? (
+        <p className="p-10 text-center text-xs font-sans text-stone-500">
+          {recipients.length === 0 ? 'No recipients in this tab yet.' : 'No recipients match your search.'}
+        </p>
       ) : (
         <>
           {/* Mobile: cards */}
           <div className="sm:hidden divide-y divide-stone-100">
-            {recipients.map(r => (
+            {filtered.map(r => (
               <div key={r.id} className="p-4 space-y-1">
                 <div className="flex items-center justify-between">
                   <p className="font-sans text-sm font-medium text-stone-900 truncate">{r.name}</p>
                   <StatusBadge status={r.status} size="sm" />
                 </div>
-                <p className="font-mono text-[11px] text-stone-400">{r.phone}</p>
+                <div className="flex items-center gap-1">
+                  <p className="font-mono text-[11px] text-stone-400">{r.phone}</p>
+                  <CopyButton value={r.phone} />
+                </div>
                 <p className="text-[11px] text-stone-500">{formatTime(r.time)}</p>
                 {r.status === 'FAILED' && <p className="text-[11px] text-rose-600">{reasonFor(r)}</p>}
               </div>
@@ -123,10 +223,15 @@ export const RecipientsTable: React.FC<RecipientsTableProps> = ({ campaignId, re
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
-              {recipients.map(r => (
+              {filtered.map(r => (
                 <tr key={r.id}>
                   <td className="p-3 text-stone-900">{r.name}</td>
-                  <td className="p-3 font-mono text-stone-500">{r.phone}</td>
+                  <td className="p-3 font-mono text-stone-500">
+                    <div className="flex items-center gap-1">
+                      <span>{r.phone}</span>
+                      <CopyButton value={r.phone} />
+                    </div>
+                  </td>
                   <td className="p-3"><StatusBadge status={r.status} size="sm" /></td>
                   <td className="p-3 text-stone-500">{formatTime(r.time)}</td>
                   <td className="p-3 text-stone-500">{r.status === 'FAILED' ? reasonFor(r) : '—'}</td>

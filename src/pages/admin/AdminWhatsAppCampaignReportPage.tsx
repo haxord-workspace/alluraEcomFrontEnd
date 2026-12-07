@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Loader2, Edit3, X, Trash2, Send, FlaskConical } from 'lucide-react';
+import {
+  Loader2, Edit3, X, Trash2, Send, FlaskConical, RefreshCw, Copy, Check, Download, Files,
+} from 'lucide-react';
 import { useAdmin } from '../../context/AdminContext';
 import { useShop } from '../../context/ShopContext';
 import { useConfirm } from '../../context/ConfirmContext';
@@ -13,13 +15,16 @@ import {
   getWhatsAppCampaign,
   cancelWhatsAppCampaign,
   deleteWhatsAppCampaign,
+  duplicateWhatsAppCampaign,
+  getWhatsAppRecipients,
   whatsappCampaignErrorMessage,
   isNotDeployed,
 } from '../../service/whatsappCampaigns';
-import type { WhatsAppCampaign } from '../../types/whatsappCampaign';
+import type { WhatsAppCampaign, WhatsAppRecipient } from '../../types/whatsappCampaign';
 
 const POLL_MS = 10000;
 const POLLING_STATUSES = new Set(['SCHEDULED', 'SENDING']);
+const EXPORT_PAGE_SIZE = 50;
 
 const formatDateTime = (value?: string | null) => {
   if (!value) return '—';
@@ -28,6 +33,24 @@ const formatDateTime = (value?: string | null) => {
 };
 
 const pct = (num: number, den: number) => (den > 0 ? Math.round((num / den) * 100) : 0);
+
+const csvEscape = (value: string): string => {
+  const needsQuoting = /[",\n]/.test(value);
+  const escaped = value.replace(/"/g, '""');
+  return needsQuoting ? `"${escaped}"` : escaped;
+};
+
+const recipientToRow = (r: WhatsAppRecipient): string[] => [
+  r.name || '',
+  r.phone || '',
+  r.status || '',
+  r.status === 'SENT' || r.status === 'DELIVERED' || r.status === 'READ' ? (r.time || '') : '',
+  r.status === 'DELIVERED' || r.status === 'READ' ? (r.time || '') : '',
+  r.status === 'READ' ? (r.time || '') : '',
+  r.status === 'FAILED' ? (r.time || '') : '',
+  r.errorCode != null ? String(r.errorCode) : '',
+  r.status === 'FAILED' ? (r.reason || '') : '',
+];
 
 export const AdminWhatsAppCampaignReportPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -44,6 +67,12 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
   const [testOpen, setTestOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+
+  const [exportState, setExportState] = useState<{ page: number; totalPages: number } | null>(null);
+  const exportCancelRef = useRef(false);
 
   const canAct = hasPermission('push_email_alerts', 'create');
   const pollRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
@@ -54,6 +83,7 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
       const c = await getWhatsAppCampaign(id);
       setCampaign(c);
       setError(null);
+      setLastUpdated(new Date());
     } catch (err) {
       if (isNotDeployed(err)) setNotDeployed(true);
       else setError(whatsappCampaignErrorMessage(err, 'Could not load this campaign'));
@@ -62,12 +92,25 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
     }
   }, [id]);
 
+  // Re-run the initial load whenever the :id param changes (back/forward between campaigns)
   useEffect(() => {
+    setIsLoading(true);
+    setCampaign(null);
+    setError(null);
+    setNotDeployed(false);
     fetchCampaign();
   }, [fetchCampaign]);
 
+  // Pause polling when the tab isn't visible, so a backgrounded tab doesn't keep hammering the API
+  const [isTabVisible, setIsTabVisible] = useState(true);
   useEffect(() => {
-    if (!campaign || !POLLING_STATUSES.has(campaign.status)) {
+    const onVisibility = () => setIsTabVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (!campaign || !POLLING_STATUSES.has(campaign.status) || !autoRefresh || !isTabVisible) {
       if (pollRef.current) clearInterval(pollRef.current);
       return;
     }
@@ -78,7 +121,12 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
-  }, [campaign?.status, fetchCampaign]);
+  }, [campaign?.status, fetchCampaign, autoRefresh, isTabVisible]);
+
+  const handleManualRefresh = () => {
+    fetchCampaign();
+    setRecipientsRefreshKey(k => k + 1);
+  };
 
   const handleCancel = async () => {
     if (!campaign) return;
@@ -121,6 +169,81 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
     }
   };
 
+  const handleDuplicate = async () => {
+    if (!campaign || !canAct) return;
+    setIsBusy(true);
+    try {
+      const created = await duplicateWhatsAppCampaign(campaign);
+      showToast('Campaign duplicated as a new draft', 'success');
+      navigate(`/admin/whatsapp-campaigns/${created.id}/edit`);
+    } catch (err) {
+      showToast(whatsappCampaignErrorMessage(err, 'Could not duplicate this campaign'), 'error');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleCopySummary = async () => {
+    if (!campaign) return;
+    const { stats } = campaign;
+    const text = [
+      campaign.name,
+      `Template: ${campaign.templateName}`,
+      `Audience: ${stats.total}`,
+      `Sent: ${stats.sent} · Delivered: ${stats.delivered} · Read: ${stats.read} · Failed: ${stats.failed}`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 1500);
+    } catch {
+      showToast('Could not copy to clipboard', 'error');
+    }
+  };
+
+  const handleExportCsv = async () => {
+    if (!campaign) return;
+    exportCancelRef.current = false;
+    setExportState({ page: 1, totalPages: 1 });
+    try {
+      const rows: string[][] = [];
+      let page = 1;
+      let totalPages = 1;
+      do {
+        if (exportCancelRef.current) break;
+        const result = await getWhatsAppRecipients(campaign.id, { page, limit: EXPORT_PAGE_SIZE });
+        totalPages = Math.max(1, result.meta.totalPages);
+        result.recipients.forEach(r => rows.push(recipientToRow(r)));
+        setExportState({ page, totalPages });
+        page += 1;
+      } while (page <= totalPages && !exportCancelRef.current);
+
+      if (exportCancelRef.current) {
+        showToast('Export cancelled', 'info');
+        return;
+      }
+
+      const header = ['Name', 'Phone', 'Status', 'Sent', 'Delivered', 'Read', 'Failed', 'Error code', 'Error'];
+      const csv = [header, ...rows].map(row => row.map(csvEscape).join(',')).join('\r\n');
+      const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const datePart = new Date().toISOString().slice(0, 10);
+      const slug = campaign.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'campaign';
+      a.href = url;
+      a.download = `${slug}-${datePart}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Recipients exported', 'success');
+    } catch (err) {
+      showToast(whatsappCampaignErrorMessage(err, 'Could not export recipients'), 'error');
+    } finally {
+      setExportState(null);
+    }
+  };
+
   if (notDeployed) {
     return (
       <div className="p-12 text-center">
@@ -140,7 +263,17 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
   }
 
   if (error || !campaign) {
-    return <p className="p-12 text-center text-xs font-sans text-rose-600">{error || 'Campaign not found'}</p>;
+    return (
+      <div className="p-12 text-center space-y-3">
+        <p className="text-xs font-sans text-rose-600">{error || 'Campaign not found'}</p>
+        <button
+          onClick={fetchCampaign}
+          className="inline-flex items-center gap-1.5 text-xs font-sans text-stone-500 hover:text-stone-900 underline"
+        >
+          <RefreshCw size={12} /> Try again
+        </button>
+      </div>
+    );
   }
 
   const { stats } = campaign;
@@ -149,10 +282,18 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
   const deliveredRate = pct(stats.delivered, stats.sent);
   const readRate = pct(stats.read, stats.delivered);
 
+  const funnelSteps = [
+    { label: 'Total', value: stats.total, base: stats.total },
+    { label: 'Sent', value: stats.sent, base: stats.total },
+    { label: 'Delivered', value: stats.delivered, base: stats.total },
+    { label: 'Read', value: stats.read, base: stats.total },
+  ];
+
   const canCancel = canAct && (campaign.status === 'SCHEDULED' || campaign.status === 'SENDING');
   const canDelete = canAct && ['DRAFT', 'CANCELLED', 'FAILED'].includes(campaign.status);
   const canEdit = canAct && campaign.status === 'DRAFT';
   const canTestOrSend = canAct && campaign.status === 'DRAFT';
+  const isPolling = POLLING_STATUSES.has(campaign.status);
 
   return (
     <div className="space-y-5 pb-10">
@@ -195,6 +336,15 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
               <X size={13} /> Cancel
             </button>
           )}
+          {canAct && (
+            <button
+              onClick={handleDuplicate}
+              disabled={isBusy}
+              className="px-3 py-2.5 min-h-[44px] flex items-center gap-1.5 text-xs font-sans font-semibold border border-stone-200 rounded-xl text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+            >
+              <Files size={13} /> Duplicate
+            </button>
+          )}
           {canDelete && (
             <button
               onClick={handleDelete}
@@ -223,19 +373,107 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
         </div>
       )}
 
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-sans text-stone-500">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={handleManualRefresh}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-2 hover:text-stone-900"
+          >
+            <RefreshCw size={13} /> Refresh
+          </button>
+          {isPolling && (
+            <label className="inline-flex items-center gap-1.5 min-h-[44px] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoRefresh}
+                onChange={e => setAutoRefresh(e.target.checked)}
+                className="w-4 h-4"
+              />
+              Auto-refresh every 10s
+            </label>
+          )}
+        </div>
+        <span aria-live="polite">Updated {lastUpdated ? formatDateTime(lastUpdated.toISOString()) : '—'}</span>
+      </div>
+
       <StatCards stats={stats} />
 
-      <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-xs space-y-2">
-        <div className="flex items-center justify-between text-xs font-sans text-stone-500">
-          <span>Progress</span>
-          <span>{progress}%</span>
+      <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-xs space-y-4">
+        <div>
+          <div className="flex items-center justify-between text-xs font-sans text-stone-500 mb-1">
+            <span>Progress</span>
+            <span>{progress}%</span>
+          </div>
+          <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
+            <div className="h-full bg-[#561C08] rounded-full transition-all" style={{ width: `${progress}%` }} />
+          </div>
         </div>
-        <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
-          <div className="h-full bg-[#561C08] rounded-full transition-all" style={{ width: `${progress}%` }} />
+
+        {/* Delivery funnel: Total -> Sent -> Delivered -> Read, pure CSS bars */}
+        <div className="space-y-2">
+          {funnelSteps.map(step => (
+            <div key={step.label} className="flex items-center gap-3 text-xs font-sans">
+              <span className="w-16 shrink-0 text-stone-500">{step.label}</span>
+              <div className="flex-1 h-5 bg-stone-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#561C08]/80 rounded-full transition-all"
+                  style={{ width: `${pct(step.value, step.base)}%` }}
+                />
+              </div>
+              <span className="w-20 shrink-0 text-right font-semibold text-stone-800">
+                {step.value} ({pct(step.value, step.base)}%)
+              </span>
+            </div>
+          ))}
+          {stats.failed > 0 && (
+            <div className="flex items-center gap-3 text-xs font-sans">
+              <span className="w-16 shrink-0 text-rose-600">Failed</span>
+              <div className="flex-1 h-5 bg-rose-50 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-rose-500 rounded-full transition-all"
+                  style={{ width: `${pct(stats.failed, stats.total)}%` }}
+                />
+              </div>
+              <span className="w-20 shrink-0 text-right font-semibold text-rose-700">
+                {stats.failed} ({pct(stats.failed, stats.total)}%)
+              </span>
+            </div>
+          )}
         </div>
-        <div className="flex gap-6 text-xs font-sans text-stone-500 pt-1">
-          <span>Delivered: <strong className="text-stone-800">{deliveredRate}%</strong></span>
-          <span>Read: <strong className="text-stone-800">{readRate}%</strong></span>
+
+        <div className="flex gap-6 text-xs font-sans text-stone-500 pt-1 border-t border-stone-100">
+          <span>Delivered rate: <strong className="text-stone-800">{deliveredRate}%</strong></span>
+          <span>Read rate: <strong className="text-stone-800">{readRate}%</strong></span>
+        </div>
+
+        <div className="flex flex-wrap gap-2 pt-1 border-t border-stone-100">
+          <button
+            type="button"
+            onClick={handleCopySummary}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs font-sans font-semibold text-stone-600 hover:text-stone-900"
+          >
+            {copiedSummary ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+            Copy summary
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={!!exportState}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs font-sans font-semibold text-stone-600 hover:text-stone-900 disabled:opacity-50"
+          >
+            {exportState ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+            {exportState ? `Exporting ${exportState.page}/${exportState.totalPages}…` : 'Export CSV'}
+          </button>
+          {exportState && (
+            <button
+              type="button"
+              onClick={() => { exportCancelRef.current = true; }}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs font-sans font-semibold text-rose-600 hover:text-rose-800"
+            >
+              Cancel export
+            </button>
+          )}
         </div>
       </div>
 
@@ -247,14 +485,34 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
           {campaign.preview ? (
             <div className="max-w-[280px] mx-auto bg-[#E5DDD5] rounded-2xl p-3">
               <div className="bg-white rounded-xl rounded-tl-sm shadow-sm p-3 space-y-1.5">
-                {campaign.preview.header && (
-                  campaign.preview.header.startsWith('http')
-                    ? <img src={campaign.preview.header} alt="Header" className="w-full h-28 object-cover rounded-lg -m-3 mb-1.5" style={{ width: 'calc(100% + 1.5rem)' }} />
-                    : <p className="text-sm font-bold text-stone-900">{campaign.preview.header}</p>
+                {campaign.preview.headerFormat === 'IMAGE' && campaign.preview.header && (
+                  <img
+                    src={campaign.preview.header}
+                    alt="Header"
+                    className="w-full h-28 object-cover rounded-lg -m-3 mb-1.5"
+                    style={{ width: 'calc(100% + 1.5rem)' }}
+                  />
                 )}
-                <p className="text-sm text-stone-800 whitespace-pre-line leading-snug">{campaign.preview.body}</p>
+                {campaign.preview.headerFormat === 'TEXT' && campaign.preview.header && (
+                  <p className="text-sm font-bold text-stone-900">{campaign.preview.header}</p>
+                )}
+                <p
+                  className="text-sm text-stone-800 whitespace-pre-line leading-snug"
+                  style={{ fontFamily: 'inherit, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif' }}
+                >
+                  {campaign.preview.body || '—'}
+                </p>
                 {campaign.preview.footer && <p className="text-[11px] text-stone-400">{campaign.preview.footer}</p>}
               </div>
+              {campaign.preview.buttons.length > 0 && (
+                <div className="mt-1.5 bg-white rounded-xl shadow-sm divide-y divide-stone-100 overflow-hidden">
+                  {campaign.preview.buttons.map(button => (
+                    <div key={button.index} className="px-3 py-2 text-center text-[13px] font-medium text-blue-600">
+                      {button.text || (button.type === 'QUICK_REPLY' ? 'Quick reply' : 'Open link')}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             <p className="text-xs text-stone-400 font-sans">No preview available.</p>

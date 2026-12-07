@@ -90,6 +90,7 @@ import { AdminNotificationsPage } from './pages/admin/AdminNotificationsPage';
 import { AdminWhatsAppCampaignsPage } from './pages/admin/AdminWhatsAppCampaignsPage';
 import { AdminWhatsAppCampaignFormPage } from './pages/admin/AdminWhatsAppCampaignFormPage';
 import { AdminWhatsAppCampaignReportPage } from './pages/admin/AdminWhatsAppCampaignReportPage';
+import { WhatsAppErrorBoundary } from './components/admin/whatsapp/WhatsAppErrorBoundary';
 import { AdminContentPage } from './pages/admin/AdminContentPage';
 import { AdminFaqsPage } from './pages/admin/AdminFaqsPage';
 import { AdminSeoPage } from './pages/admin/AdminSeoPage';
@@ -202,10 +203,10 @@ export const AppContent: React.FC = () => {
             <Route path="/admin/banners" element={<Navigate to="/admin/marketing/banners" replace />} />
             <Route path="/admin/marketing/abandoned-carts" element={<AdminAccessGuard module="coupons_banners"><AdminAbandonedCartsPage /></AdminAccessGuard>} />
             <Route path="/admin/notifications" element={<AdminAccessGuard module="notifications"><AdminNotificationsPage /></AdminAccessGuard>} />
-            <Route path="/admin/whatsapp-campaigns" element={<AdminAccessGuard module="notifications"><AdminWhatsAppCampaignsPage /></AdminAccessGuard>} />
-            <Route path="/admin/whatsapp-campaigns/new" element={<AdminAccessGuard module="notifications" action="create"><AdminWhatsAppCampaignFormPage /></AdminAccessGuard>} />
-            <Route path="/admin/whatsapp-campaigns/:id" element={<AdminAccessGuard module="notifications"><AdminWhatsAppCampaignReportPage /></AdminAccessGuard>} />
-            <Route path="/admin/whatsapp-campaigns/:id/edit" element={<AdminAccessGuard module="notifications" action="create"><AdminWhatsAppCampaignFormPage /></AdminAccessGuard>} />
+            <Route path="/admin/whatsapp-campaigns" element={<AdminAccessGuard module="notifications"><WhatsAppErrorBoundary key={location.pathname}><AdminWhatsAppCampaignsPage /></WhatsAppErrorBoundary></AdminAccessGuard>} />
+            <Route path="/admin/whatsapp-campaigns/new" element={<AdminAccessGuard module="notifications" action="create"><WhatsAppErrorBoundary key={location.pathname}><AdminWhatsAppCampaignFormPage /></WhatsAppErrorBoundary></AdminAccessGuard>} />
+            <Route path="/admin/whatsapp-campaigns/:id" element={<AdminAccessGuard module="notifications"><WhatsAppErrorBoundary key={location.pathname}><AdminWhatsAppCampaignReportPage /></WhatsAppErrorBoundary></AdminAccessGuard>} />
+            <Route path="/admin/whatsapp-campaigns/:id/edit" element={<AdminAccessGuard module="notifications" action="create"><WhatsAppErrorBoundary key={location.pathname}><AdminWhatsAppCampaignFormPage /></WhatsAppErrorBoundary></AdminAccessGuard>} />
             <Route path="/admin/content" element={<AdminAccessGuard module="cms"><AdminContentPage /></AdminAccessGuard>} />
             <Route path="/admin/content/faqs" element={<AdminAccessGuard module="cms"><AdminFaqsPage /></AdminAccessGuard>} />
             <Route path="/admin/seo" element={<AdminAccessGuard module="seo"><AdminSeoPage /></AdminAccessGuard>} />

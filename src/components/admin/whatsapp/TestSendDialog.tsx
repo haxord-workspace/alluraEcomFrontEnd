@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Check, X as XIcon, Trash2, Plus } from 'lucide-react';
 import { Modal } from '../../common/Modal';
 import {
   testWhatsAppCampaign,
   whatsappCampaignErrorMessage,
   whatsappCampaignErrorCode,
 } from '../../../service/whatsappCampaigns';
+import { useAdmin } from '../../../context/AdminContext';
+import { readLocal, writeLocal } from '../../../utils/whatsappLocalStore';
 
 interface TestSendDialogProps {
   open: boolean;
@@ -15,31 +17,105 @@ interface TestSendDialogProps {
   onSuccess: (message: string) => void;
 }
 
-/** Dialog to send a single test message for a saved draft, with the backend's known error codes mapped to friendly text. */
+interface SavedTestNumber {
+  phone: string;
+  label?: string;
+}
+
+interface SendResult {
+  phone: string;
+  status: 'pending' | 'sending' | 'ok' | 'error';
+  message?: string;
+}
+
+const SEND_GAP_MS = 500;
+
+/** Test-send dialog with a saved "test numbers" manager and sequential multi-number sending. */
 export const TestSendDialog: React.FC<TestSendDialogProps> = ({ open, onClose, campaignId, defaultPhone, onSuccess }) => {
-  const [phone, setPhone] = useState(defaultPhone || '');
+  const { currentAdmin } = useAdmin();
+  const adminId = currentAdmin?.id || '';
+
+  const [savedNumbers, setSavedNumbers] = useState<SavedTestNumber[]>(() => readLocal(adminId, 'test-numbers', []));
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(defaultPhone ? [defaultPhone] : []));
   const [name, setName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newLabel, setNewLabel] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [results, setResults] = useState<SendResult[]>([]);
+
+  const persistNumbers = (next: SavedTestNumber[]) => {
+    setSavedNumbers(next);
+    writeLocal(adminId, 'test-numbers', next);
+  };
+
+  const addNumber = () => {
+    const phone = newPhone.trim();
+    if (!phone) return;
+    if (savedNumbers.some(n => n.phone === phone)) {
+      setSelected(prev => new Set(prev).add(phone));
+      setNewPhone('');
+      setNewLabel('');
+      return;
+    }
+    const next = [...savedNumbers, { phone, label: newLabel.trim() || undefined }];
+    persistNumbers(next);
+    setSelected(prev => new Set(prev).add(phone));
+    setNewPhone('');
+    setNewLabel('');
+  };
+
+  const removeNumber = (phone: string) => {
+    persistNumbers(savedNumbers.filter(n => n.phone !== phone));
+    setSelected(prev => {
+      const next = new Set(prev);
+      next.delete(phone);
+      return next;
+    });
+  };
+
+  const toggleSelected = (phone: string) => {
+    setSelected(prev => {
+      const next = new Set(prev);
+      if (next.has(phone)) next.delete(phone);
+      else next.add(phone);
+      return next;
+    });
+  };
+
+  const errorFor = (err: any): string => {
+    const code = whatsappCampaignErrorCode(err);
+    if (code === 'TEMPLATE_NOT_APPROVED') return 'Waiting for Meta approval.';
+    if (code === 'WHATSAPP_SEND_FAILED') return whatsappCampaignErrorMessage(err, 'Could not send.');
+    return whatsappCampaignErrorMessage(err, 'Could not send.');
+  };
 
   const handleSend = async () => {
-    setIsSending(true);
+    const phones = Array.from(selected);
+    if (phones.length === 0) return;
     setError(null);
-    try {
-      await testWhatsAppCampaign(campaignId, phone.trim(), name.trim());
-      onSuccess('Test sent. Check WhatsApp.');
-      onClose();
-    } catch (err) {
-      const code = whatsappCampaignErrorCode(err);
-      if (code === 'TEMPLATE_NOT_APPROVED') {
-        setError('Waiting for Meta approval.');
-      } else if (code === 'WHATSAPP_SEND_FAILED') {
-        setError(whatsappCampaignErrorMessage(err, 'The test message could not be sent.'));
-      } else {
-        setError(whatsappCampaignErrorMessage(err, 'Could not send the test message.'));
+    setIsSending(true);
+    setResults(phones.map(phone => ({ phone, status: 'pending' })));
+
+    let successCount = 0;
+    for (let i = 0; i < phones.length; i++) {
+      const phone = phones[i];
+      setResults(prev => prev.map(r => (r.phone === phone ? { ...r, status: 'sending' } : r)));
+      try {
+        await testWhatsAppCampaign(campaignId, phone, name.trim());
+        successCount++;
+        setResults(prev => prev.map(r => (r.phone === phone ? { ...r, status: 'ok' } : r)));
+      } catch (err) {
+        setResults(prev => prev.map(r => (r.phone === phone ? { ...r, status: 'error', message: errorFor(err) } : r)));
       }
-    } finally {
-      setIsSending(false);
+      if (i < phones.length - 1) await new Promise(resolve => setTimeout(resolve, SEND_GAP_MS));
+    }
+
+    setIsSending(false);
+    if (successCount === phones.length) {
+      onSuccess(phones.length > 1 ? `${successCount} test messages sent. Check WhatsApp.` : 'Test sent. Check WhatsApp.');
+    } else if (successCount > 0) {
+      onSuccess(`${successCount}/${phones.length} test messages sent — see results below.`);
     }
   };
 
@@ -48,20 +124,6 @@ export const TestSendDialog: React.FC<TestSendDialogProps> = ({ open, onClose, c
       <div className="p-6 space-y-4">
         <h3 id="test-send-title" className="font-serif text-xl text-allura-text">Send a test message</h3>
 
-        <div>
-          <label htmlFor="test-send-phone" className="block text-[10px] uppercase font-bold text-stone-500 mb-1">
-            Send a test to:
-          </label>
-          <input
-            id="test-send-phone"
-            type="tel"
-            value={phone}
-            onChange={e => setPhone(e.target.value)}
-            placeholder="+91 98765 43210"
-            style={{ fontSize: 16 }}
-            className="w-full min-h-[44px] p-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800"
-          />
-        </div>
         <div>
           <label htmlFor="test-send-name" className="block text-[10px] uppercase font-bold text-stone-500 mb-1">
             Name (for {'{name}'})
@@ -75,6 +137,82 @@ export const TestSendDialog: React.FC<TestSendDialogProps> = ({ open, onClose, c
             className="w-full min-h-[44px] p-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800"
           />
         </div>
+
+        <div>
+          <label className="block text-[10px] uppercase font-bold text-stone-500 mb-1">Test numbers</label>
+          <div className="space-y-1.5 max-h-40 overflow-y-auto">
+            {savedNumbers.length === 0 && (
+              <p className="text-[11px] text-allura-muted font-sans">No saved test numbers yet — add one below.</p>
+            )}
+            {savedNumbers.map(n => {
+              const result = results.find(r => r.phone === n.phone);
+              return (
+                <label key={n.phone} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-stone-50">
+                  <input
+                    type="checkbox"
+                    checked={selected.has(n.phone)}
+                    onChange={() => toggleSelected(n.phone)}
+                    className="w-4 h-4 accent-[#561C08]"
+                  />
+                  <span className="flex-1 text-xs font-sans text-stone-700 truncate">
+                    {n.phone}{n.label ? ` — ${n.label}` : ''}
+                  </span>
+                  {result?.status === 'sending' && <Loader2 size={13} className="animate-spin text-stone-400" />}
+                  {result?.status === 'ok' && <Check size={14} className="text-emerald-600" />}
+                  {result?.status === 'error' && (
+                    <span title={result.message}>
+                      <XIcon size={14} className="text-rose-500" />
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => removeNumber(n.phone)}
+                    aria-label={`Remove ${n.phone}`}
+                    className="text-stone-400 hover:text-rose-600"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </label>
+              );
+            })}
+          </div>
+
+          <div className="flex gap-1.5 mt-2">
+            <input
+              type="tel"
+              value={newPhone}
+              onChange={e => setNewPhone(e.target.value)}
+              placeholder="+91 98765 43210"
+              style={{ fontSize: 16 }}
+              className="flex-1 min-w-0 min-h-[40px] p-2 bg-stone-50 border border-stone-200 rounded-lg focus:outline-none focus:border-stone-800 text-xs"
+            />
+            <input
+              type="text"
+              value={newLabel}
+              onChange={e => setNewLabel(e.target.value)}
+              placeholder="Label (optional)"
+              style={{ fontSize: 16 }}
+              className="w-28 min-h-[40px] p-2 bg-stone-50 border border-stone-200 rounded-lg focus:outline-none focus:border-stone-800 text-xs"
+            />
+            <button
+              type="button"
+              onClick={addNumber}
+              disabled={!newPhone.trim()}
+              aria-label="Add test number"
+              className="w-10 min-h-[40px] flex items-center justify-center border border-stone-200 rounded-lg text-stone-600 hover:bg-stone-50 disabled:opacity-50"
+            >
+              <Plus size={15} />
+            </button>
+          </div>
+        </div>
+
+        {results.some(r => r.status === 'error') && (
+          <div className="space-y-0.5">
+            {results.filter(r => r.status === 'error').map(r => (
+              <p key={r.phone} className="text-[11px] text-rose-600 font-sans">{r.phone}: {r.message}</p>
+            ))}
+          </div>
+        )}
 
         {error && <p className="text-xs text-rose-600 font-sans">{error}</p>}
 
@@ -90,11 +228,11 @@ export const TestSendDialog: React.FC<TestSendDialogProps> = ({ open, onClose, c
           <button
             type="button"
             onClick={handleSend}
-            disabled={isSending || !phone.trim()}
+            disabled={isSending || selected.size === 0}
             className="px-5 py-2.5 min-h-[44px] text-xs font-sans font-bold uppercase tracking-wider bg-[#561C08] hover:bg-[#561C08]/90 text-white rounded-lg disabled:opacity-50 flex items-center gap-2"
           >
             {isSending && <Loader2 size={13} className="animate-spin" />}
-            Send Test
+            Send Test{selected.size > 1 ? ` (${selected.size})` : ''}
           </button>
         </div>
       </div>
