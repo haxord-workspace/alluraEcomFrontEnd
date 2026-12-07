@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Phone, Mail, MapPin } from 'lucide-react';
-import { AlluraLogo } from '../common/AlluraLogo';
 import { useShop } from '../../context/ShopContext';
 import { getFooterContentPages } from '../../service/cms.api';
 import type { ContentPageLink } from '../../service/cms.api';
@@ -60,7 +59,15 @@ export const Footer: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1.4fr_1fr] items-start gap-10 lg:gap-12 pb-14 border-b border-white/15 max-md:gap-6 max-md:pb-6">
           {/* Col 1: Brand & Logo */}
           <div className="sm:col-span-2 lg:col-span-1 flex flex-col items-start space-y-4 max-md:space-y-2.5">
-            <AlluraLogo size="md" variant="light" showTagline={false} />
+            <Link to="/" aria-label="Allura Boutique Home" className="inline-flex">
+              <img
+                src="/allura-logo.png"
+                alt="Allura Boutique"
+                width={110}
+                height={64}
+                className="h-12 w-auto md:h-14 object-contain brightness-0 invert"
+              />
+            </Link>
             <p className="text-xs text-[#F7E6C8]/80 font-body leading-relaxed pt-2 max-w-sm">
               A curated destination for modern women who appreciate elegance, quality and individuality.
             </p>
