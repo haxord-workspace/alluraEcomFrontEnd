@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -11,9 +11,8 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { ProductCard } from '../components/ui/ProductCard';
-import { ProductCardSkeleton } from '../components/ui/ProductCardSkeleton';
-import { HeroBannerSkeleton } from '../components/ui/HeroBannerSkeleton';
-import { CategoryCardSkeleton } from '../components/ui/CategoryCardSkeleton';
+import { AlluraLogo } from '../components/common/AlluraLogo';
+import { INTRO_VISIBILITY_EVENT, isLogoIntroVisible } from '../components/common/LogoIntroOverlay';
 import { AlluraCircleSection } from '../components/ui/AlluraCircleSection';
 import { AbandonedCartBanner } from '../components/customer/AbandonedCartBanner';
 import { useShop } from '../context/ShopContext';
@@ -28,7 +27,6 @@ import { cleanProfileValue, formatPhoneDisplay } from '../utils/storeProfile';
 import { PromotionsSection } from '../components/home/PromotionsSection';
 import { PromotionsErrorBoundary } from '../components/home/PromotionsErrorBoundary';
 import { AlluraExperienceSection } from '../components/home/AlluraExperienceSection';
-import { AlluraExperienceSkeleton } from '../components/home/AlluraExperienceSkeleton';
 import { useHomepageExperience } from '../hooks/useHomepageExperience';
 
 /** Trust strip items; shipping threshold & WhatsApp number come from GET /store/settings via ShopContext */
@@ -77,8 +75,19 @@ export const HomePage: React.FC = () => {
   const [faqs, setFaqs] = useState<PublicFaq[]>([]);
   const [banners, setBanners] = useState<Banner[]>([]);
   const [isLoadingBanners, setIsLoadingBanners] = useState(true);
+  const [bannersError, setBannersError] = useState(false);
+  const [bannerAttempt, setBannerAttempt] = useState(0);
+  const [isIntroVisible, setIsIntroVisible] = useState(isLogoIntroVisible);
+  const [isTakingLong, setIsTakingLong] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const touchEndX = useRef<number | null>(null);
+
+  // Phase-syncs the content-loader logo's pulse to the same wall-clock formula the index.html
+  // boot screen uses, so swapping between the two never shows a visible animation restart.
+  const syncLoaderPulse = useCallback((node: HTMLDivElement | null) => {
+    const el = node?.querySelector<HTMLElement>('.app-home-loader-logo');
+    if (el) el.style.animationDelay = `-${performance.now() % 2000}ms`;
+  }, []);
 
   // Category carousel — infinite auto-scroll powered by hook
   const { trackRef: categoryTrackRef, scrollByCards: scrollCategory, pauseAutoScroll: pauseCatAuto, resumeNow: resumeCatNow } = useCategoryCarousel(categories.length);
@@ -194,17 +203,32 @@ export const HomePage: React.FC = () => {
   // GET /banners (public) — real hero slider banners, no stale/cached fallback
   useEffect(() => {
     let isMounted = true;
+    setIsLoadingBanners(true);
+    setBannersError(false);
     getPublicBanners({ placement: 'HOME_HERO', sortBy: 'displayOrder', sortOrder: 'asc' })
       .then(data => {
         if (isMounted) setBanners(data);
       })
-      .catch(err => console.warn('Failed to load hero banners:', err))
+      .catch(err => {
+        console.warn('Failed to load hero banners:', err);
+        if (isMounted) setBannersError(true);
+      })
       .finally(() => {
         if (isMounted) setIsLoadingBanners(false);
       });
     return () => {
       isMounted = false;
     };
+  }, [bannerAttempt]);
+
+  useEffect(() => {
+    const onIntroChange = (e: Event) => {
+      const detail = (e as CustomEvent<boolean>).detail;
+      setIsIntroVisible(Boolean(detail));
+    };
+    window.addEventListener(INTRO_VISIBILITY_EVENT, onIntroChange);
+    setIsIntroVisible(isLogoIntroVisible());
+    return () => window.removeEventListener(INTRO_VISIBILITY_EVENT, onIntroChange);
   }, []);
 
   // Helper to extract banner image from any field
@@ -327,6 +351,37 @@ export const HomePage: React.FC = () => {
     url: 'https://alluraboutique.in',
   };
 
+  const hasHeroReady = !isLoadingBanners && !bannersError && heroSlides.length > 0;
+  const hasCategoriesReady = categories.length > 0;
+  const allMainRequestsSettled = !isLoadingBanners && !isLoadingProducts;
+  const isMainContentReady = hasHeroReady || hasCategoriesReady || allMainRequestsSettled;
+  const hasLoadFailure =
+    allMainRequestsSettled &&
+    bannersError &&
+    heroSlides.length === 0 &&
+    categories.length === 0 &&
+    products.length === 0;
+
+  useEffect(() => {
+    if (isMainContentReady) {
+      setIsTakingLong(false);
+      return;
+    }
+
+    const slowTimer = window.setTimeout(() => {
+      setIsTakingLong(true);
+    }, 8000);
+
+    return () => {
+      window.clearTimeout(slowTimer);
+    };
+  }, [isMainContentReady]);
+
+  const handleRetryHome = useCallback(() => {
+    setIsTakingLong(false);
+    setBannerAttempt(a => a + 1);
+  }, []);
+
   return (
     <div className="space-y-12 sm:space-y-20 max-md:space-y-6">
       <SEOHead
@@ -339,10 +394,43 @@ export const HomePage: React.FC = () => {
       {/* Reminder for customers with an abandoned bag (GET /abandoned-cart/status) */}
       <AbandonedCartBanner />
 
+      {!isMainContentReady ? (
+        <div className="min-h-[60vh] flex flex-col items-center justify-center px-6 text-center">
+          {!isIntroVisible && (
+            <>
+              {/* The index.html boot screen's pulsing logo (shown on refresh, before this mounts)
+                  sets its own animation-delay from performance.now() modulo the 2s pulse period,
+                  so it reads a continuous wall-clock phase rather than its own local timeline.
+                  Doing the same here, once at mount, means the pulse never visibly restarts at
+                  the handover between that static copy and this real one. */}
+              <div ref={syncLoaderPulse}>
+                <AlluraLogo size="lg" variant="brown" clickable={false} className="app-home-loader-logo animate-pulse" />
+              </div>
+              {isTakingLong && (
+                <p className="mt-4 text-xs sm:text-sm font-body text-[#561C08]/80">
+                  Taking a little longer than usual…
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      ) : hasLoadFailure ? (
+        <div className="min-h-[60vh] flex flex-col items-center justify-center px-6 text-center space-y-4">
+          <p className="text-sm sm:text-base font-body text-[#561C08]">
+            We couldn&apos;t load the boutique right now.
+          </p>
+          <button
+            type="button"
+            onClick={handleRetryHome}
+            className="inline-flex items-center gap-2 bg-[#561C08] hover:bg-[#3D1406] text-white text-xs font-heading font-bold tracking-[0.2em] uppercase py-3 px-6 rounded-xl shadow-md transition-colors cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      ) : (
+        <>
       {/* 1. HIGH-CONVERSION HERO SECTION */}
-      {isLoadingBanners && heroSlides.length === 0 ? (
-        <HeroBannerSkeleton />
-      ) : heroSlides.length > 0 ? (
+      {isLoadingBanners && heroSlides.length === 0 ? null : heroSlides.length > 0 ? (
         <section
           className="relative w-full min-h-[520px] h-[78vh] sm:h-auto sm:min-h-[580px] lg:h-[84vh] lg:max-h-[820px] overflow-hidden bg-[#F7E6C8]"
           onTouchStart={handleTouchStart}
@@ -367,6 +455,7 @@ export const HomePage: React.FC = () => {
                   <img
                     src={slide.image}
                     alt={slide.headingLines.join(' ')}
+                    fetchPriority={index === 0 ? 'high' : undefined}
                     className={`w-full h-full object-cover transition-transform duration-[8500ms] ease-out z-0 ${hasCustomMobileImage
                       ? 'object-[center_top]'
                       : 'object-[82%_20%] sm:object-[center_top]'
@@ -427,7 +516,7 @@ export const HomePage: React.FC = () => {
             </div>
           )}
         </section>
-      ) : (
+      ) : !bannersError ? (
         <section className="relative w-full py-20 sm:py-28 bg-[#F7E6C8] border-b border-[#561C08]/15">
           <div className="max-w-4xl mx-auto px-6 text-center space-y-4">
             <span className="text-[11px] font-heading font-bold tracking-[0.3em] uppercase text-[#561C08]">
@@ -450,28 +539,12 @@ export const HomePage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
+      ) : null}
 
 
 
       {/* 2. SHOP BY CATEGORY (Smooth Couture Carousel with Arched Portals) */}
-      {isLoadingProducts && categories.length === 0 ? (
-        <section className="max-w-7xl mx-auto px-6 lg:px-8">
-          <div className="flex items-center justify-between mb-8 sm:mb-10 border-b border-[#561C08]/15 pb-4 max-md:mb-3 max-md:pb-2.5">
-            <h2 className="font-heading text-xl sm:text-3xl lg:text-4xl text-[#000000] font-bold uppercase tracking-tight max-md:text-[15px] max-md:font-semibold max-md:tracking-[0.06em] max-md:leading-[1.2] max-md:whitespace-nowrap">
-              SHOP BY CATEGORY
-            </h2>
-            <div className="h-4 w-28 bg-[#561C08]/10 rounded animate-pulse" />
-          </div>
-          <div className="flex items-start gap-3 sm:gap-6 overflow-hidden py-2">
-            {[...Array(5)].map((_, idx) => (
-              <div key={idx} className="flex-shrink-0 w-[calc((100vw_-_4.5rem)_/_3)] sm:w-[200px] md:w-[225px] lg:w-[235px]">
-                <CategoryCardSkeleton count={1} />
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : categories.length > 0 ? (
+      {categories.length > 0 ? (
         <section className="max-w-7xl mx-auto px-6 lg:px-8">
           <div className="flex items-center justify-between gap-3 mb-6 sm:mb-8 border-b border-[#561C08]/15 pb-4 max-md:mb-3 max-md:pb-2.5">
             <h2 className="font-heading text-xl sm:text-3xl lg:text-4xl text-[#000000] font-bold uppercase tracking-tight max-md:text-[15px] max-md:font-semibold max-md:tracking-[0.06em] max-md:leading-[1.2] max-md:whitespace-nowrap">
@@ -537,6 +610,7 @@ export const HomePage: React.FC = () => {
                         <img
                           src={imageUrl}
                           alt={cat.name}
+                          loading="lazy"
                           className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-700 ease-out"
                           onError={(e) => {
                             (e.target as HTMLElement).style.display = 'none';
@@ -598,6 +672,7 @@ export const HomePage: React.FC = () => {
                       key={tile1Item.id}
                       src={tile1Item.image}
                       alt={tile1Item.title}
+                      loading="lazy"
                       className="w-full h-full object-cover object-center sm:object-top group-hover:scale-105 transition-all duration-700 ease-out"
                     />
                   ) : (
@@ -670,6 +745,7 @@ export const HomePage: React.FC = () => {
                       key={tile2Item.id}
                       src={tile2Item.image}
                       alt={tile2Item.title}
+                      loading="lazy"
                       className="w-full h-full object-cover object-center sm:object-top group-hover:scale-105 transition-all duration-700 ease-out"
                     />
                   ) : (
@@ -734,23 +810,7 @@ export const HomePage: React.FC = () => {
       )}
 
       {/* 4. BEST SELLERS PRODUCT GRID */}
-      {isLoadingProducts && bestSellers.length === 0 ? (
-        <section className="max-w-7xl mx-auto px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 border-b border-[#561C08]/15 pb-4 max-md:mb-3 max-md:pb-2.5">
-            <div>
-              <h2 className="font-heading text-2xl sm:text-4xl text-[#000000] font-bold uppercase tracking-tight max-md:text-base max-md:font-semibold max-md:tracking-[0.06em] max-md:leading-[1.2]">
-                BEST SELLERS
-              </h2>
-              <p className="text-xs sm:text-sm text-[#561C08] font-body mt-0.5 font-medium">
-                Loved by our boutique customers
-              </p>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
-            <ProductCardSkeleton count={4} />
-          </div>
-        </section>
-      ) : bestSellers.length > 0 ? (
+      {bestSellers.length > 0 ? (
         <section className="max-w-7xl mx-auto px-6 lg:px-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 border-b border-[#561C08]/15 pb-4 max-md:mb-3 max-md:pb-2.5">
             <div>
@@ -787,11 +847,9 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* 6. THE ALLURA EXPERIENCE & BRAND STORY (DYNAMIC) */}
-      {isLoadingExperience ? (
-        <AlluraExperienceSkeleton mobileTrustStrip={<TrustFeatureItems />} />
-      ) : experienceData ? (
+      {experienceData ? (
         <AlluraExperienceSection data={experienceData} mobileTrustStrip={<TrustFeatureItems />} />
-      ) : (
+      ) : !isLoadingExperience ? (
         /* If section is 404, unpublished, or failed, hide the entire section.
            On mobile, preserve the TrustFeatureItems so mobile shoppers still see it. */
         <div className="md:hidden max-w-7xl mx-auto px-6">
@@ -799,9 +857,10 @@ export const HomePage: React.FC = () => {
             <TrustFeatureItems />
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* 6.5. FREQUENTLY ASKED QUESTIONS (FAQ DROPDOWN ACCORDION) */}
+      {faqs.length > 0 && (
       <section className="max-w-4xl mx-auto px-5 sm:px-6 lg:px-8 space-y-8 pt-4 sm:pt-8 max-md:space-y-4 max-md:pt-0">
         <div className="text-center space-y-3">
           <span className="text-[11px] font-heading font-bold tracking-[0.28em] uppercase text-[#561C08] bg-[#F7E6C8]/60 px-3.5 py-1.5 rounded-full inline-block border border-[#561C08]/15">
@@ -872,9 +931,12 @@ export const HomePage: React.FC = () => {
           </Link>
         </div>
       </section>
+      )}
 
       {/* 7. ALLURA CIRCLE VIP SECTION */}
       <AlluraCircleSection />
+        </>
+      )}
     </div>
   );
 };

@@ -38,13 +38,16 @@
   width: 6px;
   height: 6px;
 }
+
 ::-webkit-scrollbar-track {
   background: #F7E6C8;
 }
+
 ::-webkit-scrollbar-thumb {
   background: rgba(86, 28, 8, 0.25);
   border-radius: 3px;
 }
+
 ::-webkit-scrollbar-thumb:hover {
   background: #561C08;
 }
@@ -55,13 +58,16 @@
   scrollbar-color: #c9b8a8 transparent;
   scrollbar-gutter: stable;
 }
+
 .invoice-scroll::-webkit-scrollbar {
   width: 8px;
 }
+
 .invoice-scroll::-webkit-scrollbar-track {
   background: transparent;
   margin: 8px 0;
 }
+
 .invoice-scroll::-webkit-scrollbar-thumb {
   background: #c9b8a8;
   border-radius: 9999px;
@@ -86,6 +92,7 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -95,9 +102,11 @@
 .img-zoom-container {
   overflow: hidden;
 }
+
 .img-zoom-container img {
   transition: transform 0.8s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.5s ease;
 }
+
 .img-zoom-container:hover img {
   transform: scale(1.04);
 }
@@ -119,18 +128,23 @@
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 16px);
 }
+
 .safe-top {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
 /* Skeleton shimmer sweep (loading placeholders) */
 @keyframes allura-shimmer {
-  100% { transform: translateX(100%); }
+  100% {
+    transform: translateX(100%);
+  }
 }
+
 .allura-shimmer {
   position: relative;
   overflow: hidden;
 }
+
 .allura-shimmer::after {
   content: '';
   position: absolute;
@@ -139,58 +153,79 @@
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
   animation: allura-shimmer 1.6s ease-in-out infinite;
 }
+
 @media (prefers-reduced-motion: reduce) {
-  .allura-shimmer::after { animation: none; }
+  .allura-shimmer::after {
+    animation: none;
+  }
 }
 
 /* Add to Bag success tick */
 @keyframes pop {
-  0% { transform: scale(0.4); opacity: 0; }
-  70% { transform: scale(1.2); opacity: 1; }
-  100% { transform: scale(1); }
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+
+  70% {
+    transform: scale(1.2);
+    opacity: 1;
+  }
+
+  100% {
+    transform: scale(1);
+  }
 }
 
 /* Gentle fade + slide-up entrance (e.g. product highlight badges) */
 @keyframes allura-fade-slide-up {
-  0% { opacity: 0; transform: translateY(6px); }
-  100% { opacity: 1; transform: translateY(0); }
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
+
 .allura-fade-slide-up {
   animation: allura-fade-slide-up 0.4s ease-out both;
 }
+
 @media (prefers-reduced-motion: reduce) {
-  .allura-fade-slide-up { animation: none; }
+  .allura-fade-slide-up {
+    animation: none;
+  }
+
+  .app-home-loader-logo.animate-pulse {
+    animation: none;
+  }
 }
 
-/* Brand intro overlay logo: gentle fade + scale on entry */
-@keyframes allura-intro-logo {
-  0% { opacity: 0; transform: scale(0.92); }
-  100% { opacity: 1; transform: scale(1); }
-}
-.allura-intro-logo {
-  animation: allura-intro-logo 450ms ease-out both;
-}
-.allura-intro-logo-reduced {
-  animation: allura-intro-logo-fade 250ms ease-out both;
-}
-@keyframes allura-intro-logo-fade {
-  0% { opacity: 0; }
-  100% { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .allura-intro-logo { animation: allura-intro-logo-fade 250ms ease-out both; }
-}
 
 /* Promotion countdown — subtle pulse once a promotion enters its final hour */
 @keyframes promo-countdown-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.55; }
+
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.55;
+  }
 }
+
 .promo-countdown-pulse {
   animation: promo-countdown-pulse 1.4s ease-in-out infinite;
 }
+
 @media (prefers-reduced-motion: reduce) {
-  .promo-countdown-pulse { animation: none; }
+  .promo-countdown-pulse {
+    animation: none;
+  }
 }
 
 /* ─── PROMOTION TICKET: #561C08 THEME ─── */
@@ -316,6 +351,7 @@
   -webkit-text-stroke: 2px var(--promo-cream);
   paint-order: stroke fill;
 }
+
 @supports (-webkit-text-stroke: 1px black) or (text-stroke: 1px black) {
   .promo-off-outline {
     color: transparent;
@@ -331,6 +367,7 @@
   box-shadow: -1px 0 3px rgba(0, 0, 0, 0.2), 1px 0 3px rgba(0, 0, 0, 0.25);
   position: relative;
 }
+
 .ticket-punched-divider-vertical::after {
   content: '';
   position: absolute;
@@ -353,6 +390,7 @@
   box-shadow: 0 -1px 3px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(0, 0, 0, 0.25);
   position: relative;
 }
+
 .ticket-punched-divider-horizontal::after {
   content: '';
   position: absolute;
@@ -381,6 +419,7 @@
     opacity: 0.2;
     transform: translateY(2px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);

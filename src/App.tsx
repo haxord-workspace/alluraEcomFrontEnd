@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useLayoutEffect } from 'react';
 import { BrowserRouter, Routes, Route, useLocation, Navigate } from 'react-router-dom';
 import { ShopProvider, useShop } from './context/ShopContext';
 import { AdminProvider } from './context/AdminContext';
@@ -87,6 +87,9 @@ import { AdminPromotionsPage } from './pages/admin/AdminPromotionsPage';
 import { AdminBannersPage } from './pages/admin/AdminBannersPage';
 import { AdminAbandonedCartsPage } from './pages/admin/AdminAbandonedCartsPage';
 import { AdminNotificationsPage } from './pages/admin/AdminNotificationsPage';
+import { AdminWhatsAppCampaignsPage } from './pages/admin/AdminWhatsAppCampaignsPage';
+import { AdminWhatsAppCampaignFormPage } from './pages/admin/AdminWhatsAppCampaignFormPage';
+import { AdminWhatsAppCampaignReportPage } from './pages/admin/AdminWhatsAppCampaignReportPage';
 import { AdminContentPage } from './pages/admin/AdminContentPage';
 import { AdminFaqsPage } from './pages/admin/AdminFaqsPage';
 import { AdminSeoPage } from './pages/admin/AdminSeoPage';
@@ -118,6 +121,17 @@ export const AppContent: React.FC = () => {
   const isCheckout = location.pathname === '/checkout';
   const isProductPage = location.pathname.startsWith('/product/');
   const isAdminRoute = location.pathname.startsWith('/admin');
+
+  // Remove whichever static index.html boot placeholder was shown (the first-visit logo screen,
+  // or the static "app started, data loading" copy — see index.html) the instant this real
+  // layout has committed. useLayoutEffect runs before the browser paints, so the swap happens in
+  // a single frame with no gap: no overlap with LogoIntroOverlay (which mounts in this same
+  // commit and continues straight into its hold phase), and no jump from the static header/
+  // content/footer to the real ones.
+  useLayoutEffect(() => {
+    document.getElementById('app-boot-intro')?.remove();
+    document.getElementById('app-boot-full')?.remove();
+  }, []);
 
   // Meta Pixel & storefront analytics: the app never reloads between pages, so send PageView/PAGE_VIEW on every route change.
   // Advanced Matching must be supplied BEFORE the Pixel's first init (a second fbq('init') to
@@ -188,6 +202,10 @@ export const AppContent: React.FC = () => {
             <Route path="/admin/banners" element={<Navigate to="/admin/marketing/banners" replace />} />
             <Route path="/admin/marketing/abandoned-carts" element={<AdminAccessGuard module="coupons_banners"><AdminAbandonedCartsPage /></AdminAccessGuard>} />
             <Route path="/admin/notifications" element={<AdminAccessGuard module="notifications"><AdminNotificationsPage /></AdminAccessGuard>} />
+            <Route path="/admin/whatsapp-campaigns" element={<AdminAccessGuard module="notifications"><AdminWhatsAppCampaignsPage /></AdminAccessGuard>} />
+            <Route path="/admin/whatsapp-campaigns/new" element={<AdminAccessGuard module="notifications" action="create"><AdminWhatsAppCampaignFormPage /></AdminAccessGuard>} />
+            <Route path="/admin/whatsapp-campaigns/:id" element={<AdminAccessGuard module="notifications"><AdminWhatsAppCampaignReportPage /></AdminAccessGuard>} />
+            <Route path="/admin/whatsapp-campaigns/:id/edit" element={<AdminAccessGuard module="notifications" action="create"><AdminWhatsAppCampaignFormPage /></AdminAccessGuard>} />
             <Route path="/admin/content" element={<AdminAccessGuard module="cms"><AdminContentPage /></AdminAccessGuard>} />
             <Route path="/admin/content/faqs" element={<AdminAccessGuard module="cms"><AdminFaqsPage /></AdminAccessGuard>} />
             <Route path="/admin/seo" element={<AdminAccessGuard module="seo"><AdminSeoPage /></AdminAccessGuard>} />
