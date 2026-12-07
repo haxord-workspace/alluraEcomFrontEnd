@@ -317,11 +317,10 @@ export const PromotionsSection: React.FC = () => {
               aria-selected={idx === activeIndex}
               aria-label={`Go to promotion ${idx + 1}`}
               onClick={() => selectSlide(idx)}
-              className={`h-2 transition-all duration-300 rounded-full focus:outline-none focus:ring-2 focus:ring-[#561C08]/40 ${
-                idx === activeIndex
-                  ? 'w-6 bg-[#561C08]'
-                  : 'w-2 bg-[#561C08]/20 hover:bg-[#561C08]/40'
-              }`}
+              className={`h-2 transition-all duration-300 rounded-full focus:outline-none focus:ring-2 focus:ring-[#561C08]/40 ${idx === activeIndex
+                ? 'w-6 bg-[#561C08]'
+                : 'w-2 bg-[#561C08]/20 hover:bg-[#561C08]/40'
+                }`}
             />
           ))}
         </div>

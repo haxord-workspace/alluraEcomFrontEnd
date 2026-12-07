@@ -268,17 +268,26 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const loadCatalog = async () => {
       setIsLoadingProducts(true);
       try {
-        const fetchedCategories = await getStoreCategories();
+        const categoriesPromise = getStoreCategories().then(fetchedCategories => {
+          if (!cancelled) setCategories(fetchedCategories);
+          return fetchedCategories;
+        });
+        const productsPromise = getStoreProducts({ limit: 100 });
+
+        const [fetchedCategories, { products: rawProducts }] = await Promise.all([
+          categoriesPromise,
+          productsPromise,
+        ]);
         if (cancelled) return;
-        setCategories(fetchedCategories);
 
         const categoryMap = fetchedCategories.reduce<Record<string, string>>((acc, cat) => {
           acc[cat.id] = cat.name;
           return acc;
         }, {});
 
-        const { products: fetchedProducts } = await getStoreProducts({ limit: 100 }, categoryMap);
-        if (cancelled) return;
+        const fetchedProducts = rawProducts.map(p =>
+          p.category || !p.categoryId ? p : { ...p, category: categoryMap[p.categoryId] || '' }
+        );
         setProducts(fetchedProducts);
       } catch (e) {
         console.error('Failed to load storefront catalog:', e);
