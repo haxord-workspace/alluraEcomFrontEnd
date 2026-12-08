@@ -11,7 +11,10 @@ import {
   createWhatsAppCampaign,
   updateWhatsAppCampaign,
   whatsappCampaignErrorMessage,
+  whatsappCampaignDisplayMessage,
   whatsappCampaignFieldErrors,
+  whatsappCampaignErrorCode,
+  isCampaignStateConflict,
   isNotDeployed,
 } from '../../service/whatsappCampaigns';
 import { WhatsAppStatusBar } from '../../components/admin/whatsapp/WhatsAppStatusBar';
@@ -216,6 +219,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
     try {
       const list = await getWhatsAppTemplates(refresh);
       setTemplates(list);
+      if (refresh) showToast('Templates refreshed', 'success');
     } catch (err) {
       if (!isNotDeployed(err)) showToast(whatsappCampaignErrorMessage(err, 'Could not load templates'), 'error');
     } finally {
@@ -343,8 +347,17 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
       }
     } catch (err) {
       setFieldErrors(whatsappCampaignFieldErrors(err));
-      setFormError(whatsappCampaignErrorMessage(err, 'Could not save this campaign'));
-      showToast(whatsappCampaignErrorMessage(err, 'Could not save this campaign'), 'error');
+      const message = whatsappCampaignDisplayMessage(err, 'Could not save this campaign');
+      setFormError(message);
+      showToast(message, 'error');
+      const code = whatsappCampaignErrorCode(err);
+      if (code === 'TEMPLATE_NOT_FOUND') {
+        fetchTemplates(true);
+      } else if (isCampaignStateConflict(err) && campaignId) {
+        getWhatsAppCampaign(campaignId).then(setCampaign).catch(() => {});
+      } else if (code === 'EMPTY_AUDIENCE') {
+        goToField('wa-field-audience');
+      }
     } finally {
       setIsSaving(false);
     }
@@ -465,7 +478,8 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
         <input
           type="text"
           value={previewName}
-          onChange={e => setPreviewName(e.target.value || 'Ayesha')}
+          onChange={e => setPreviewName(e.target.value)}
+          placeholder="Preview as… (try blank, or a long name)"
           aria-label="Preview as customer name"
           style={{ fontSize: 16 }}
           className="flex-1 min-h-[40px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-800"
@@ -480,6 +494,9 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
           {previewTheme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
         </button>
       </div>
+      <p className="text-[10px] text-allura-muted">
+        {'{name}'} is replaced by each customer's own first name when sent. If a customer has no saved name, the message says "there" (for example, "Hi there"). Names longer than 30 characters are cut.
+      </p>
       <WhatsAppPreview
         template={selectedTemplate}
         headerMediaUrl={headerMediaUrl}
@@ -717,6 +734,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
           open={testOpen}
           onClose={() => setTestOpen(false)}
           campaignId={campaignId}
+          defaultName={previewName}
           onSuccess={msg => showToast(msg, 'success')}
         />
       )}

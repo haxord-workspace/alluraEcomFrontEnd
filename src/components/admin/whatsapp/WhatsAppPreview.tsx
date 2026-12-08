@@ -16,6 +16,15 @@ interface WhatsAppPreviewProps {
 /** Keeps emoji glyphs crisp on Windows Chrome instead of rendering as a broken box. */
 const EMOJI_SAFE_FONT = 'inherit, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
+const NAME_MAX_LENGTH = 30;
+
+/** Mirrors the backend's {name} rule for the preview: blank becomes "there", cut at 30 characters. */
+const effectivePreviewName = (previewName: string): string => {
+  const trimmed = previewName.trim();
+  if (!trimmed) return 'there';
+  return trimmed.slice(0, NAME_MAX_LENGTH);
+};
+
 /** {{1}}, {{2}}, … highlighted: accent when filled, amber when still empty; {name} shown as the preview name. */
 const HighlightedPreviewBody: React.FC<{ text: string; bodyValues: string[]; previewName: string; textClass: string }> = ({
   text,
@@ -23,7 +32,8 @@ const HighlightedPreviewBody: React.FC<{ text: string; bodyValues: string[]; pre
   previewName,
   textClass,
 }) => {
-  const withName = (text || '').split('{name}').join(previewName);
+  const name = effectivePreviewName(previewName);
+  const withName = (text || '').split('{name}').join(name);
   const parts = withName.split(/(\{\{\d+\}\})/g);
   return (
     <p className={`whitespace-pre-line leading-snug ${textClass}`} style={{ fontFamily: EMOJI_SAFE_FONT }}>
@@ -33,7 +43,7 @@ const HighlightedPreviewBody: React.FC<{ text: string; bodyValues: string[]; pre
         const idx = Number(match[1]) - 1;
         const raw = bodyValues[idx];
         const filled = !!raw?.trim();
-        const shown = filled ? raw!.split('{name}').join(previewName) : part;
+        const shown = filled ? raw!.split('{name}').join(name) : part;
         return (
           <span key={i} className={filled ? 'bg-[#561C08]/10 text-[#561C08] font-semibold rounded px-0.5' : 'bg-amber-200/70 text-amber-900 font-semibold rounded px-0.5'}>
             {shown}
@@ -94,7 +104,9 @@ export const WhatsAppPreview: React.FC<WhatsAppPreviewProps> = ({
           <div className="p-3 space-y-1.5">
             {headerFormat === 'TEXT' && (
               <p className={`text-sm font-bold ${headerText2}`} style={{ fontFamily: EMOJI_SAFE_FONT }}>
-                {(template.header?.variableCount ?? 0) > 0 ? (headerText || '{{1}}') : (template.header?.text || '')}
+                {(template.header?.variableCount ?? 0) > 0
+                  ? (headerText ? headerText.split('{name}').join(effectivePreviewName(previewName)) : '{{1}}')
+                  : (template.header?.text || '')}
               </p>
             )}
             <HighlightedPreviewBody text={template.body.text} bodyValues={bodyValues} previewName={previewName} textClass={`text-sm ${bodyText}`} />

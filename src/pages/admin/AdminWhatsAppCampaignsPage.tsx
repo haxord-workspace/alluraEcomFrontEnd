@@ -13,6 +13,8 @@ import {
   duplicateWhatsAppCampaign,
   deleteWhatsAppCampaign,
   whatsappCampaignErrorMessage,
+  whatsappCampaignDisplayMessage,
+  isCampaignStateConflict,
   isNotDeployed,
 } from '../../service/whatsappCampaigns';
 import type { WhatsAppCampaign, WhatsAppCampaignStatus, WhatsAppMarketingStatus } from '../../types/whatsappCampaign';
@@ -170,7 +172,8 @@ export const AdminWhatsAppCampaignsPage: React.FC = () => {
       showToast('Campaign duplicated as a new draft', 'success');
       navigate(`/admin/whatsapp-campaigns/${copy.id}/edit`);
     } catch (err) {
-      showToast(whatsappCampaignErrorMessage(err, 'Could not duplicate this campaign'), 'error');
+      showToast(whatsappCampaignDisplayMessage(err, 'Could not duplicate this campaign'), 'error');
+      if (isCampaignStateConflict(err)) fetchCampaigns();
     } finally {
       setBusyId(null);
     }
@@ -191,7 +194,8 @@ export const AdminWhatsAppCampaignsPage: React.FC = () => {
       showToast('Campaign deleted', 'success');
       fetchCampaigns();
     } catch (err) {
-      showToast(whatsappCampaignErrorMessage(err, 'Could not delete this campaign'), 'error');
+      showToast(whatsappCampaignDisplayMessage(err, 'Could not delete this campaign'), 'error');
+      if (isCampaignStateConflict(err)) fetchCampaigns();
     } finally {
       setBusyId(null);
     }

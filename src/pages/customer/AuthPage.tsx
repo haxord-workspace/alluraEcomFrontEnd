@@ -4,6 +4,7 @@ import { CheckCircle2, ArrowRight, ShieldCheck, Phone, User, Mail, Lock, Unlock,
 import { useShop } from '../../context/ShopContext';
 import { AlluraLogo } from '../../components/common/AlluraLogo';
 import { getCustomerProfile, updateCustomerProfile, profileDisplayName, profilePhone, profileErrorMessage } from '../../service/customer';
+import { setMarketingPreferences } from '../../service/marketingPreferences';
 import {
   signUpRules,
   profileRules,
@@ -74,6 +75,8 @@ export const AuthPage: React.FC = () => {
   const [authName, setAuthName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  // Checked by default on signup; consent is only ever stored via the marketing-preferences API.
+  const [whatsappOptIn, setWhatsappOptIn] = useState(true);
 
   // Profile Form State — mirrors the PATCH /customer/profile body exactly
   const [firstName, setFirstName] = useState('');
@@ -128,6 +131,7 @@ export const AuthPage: React.FC = () => {
     e.preventDefault();
     if (isLoading) return;
     if (!isLoginMode) {
+      if (!whatsappOptIn) return;
       // Includes the existing "passwords match" check, now shown under Confirm Password
       const firstInvalid = signUp.validateAll();
       if (firstInvalid) {
@@ -152,6 +156,13 @@ export const AuthPage: React.FC = () => {
             number: authPhone.replace(/\D/g, '').slice(0, 10),
           },
         });
+        // Best-effort only: the access token is set by registerUser above, but this must never
+        // block or fail the signup flow — swallow any error with a console warning.
+        if (whatsappOptIn) {
+          setMarketingPreferences(true, 'signup').catch(err =>
+            console.warn('WhatsApp opt-in (signup) failed — the customer can still turn it on later in My Account.', err)
+          );
+        }
       }
       setIsSuccess(true);
       if (resumesShopAction) return; // keep the success / loading state until ShopContext navigates
@@ -185,6 +196,7 @@ export const AuthPage: React.FC = () => {
   const toggleAuthMode = () => {
     signUp.reset();
     setAuthPhone('');
+    setWhatsappOptIn(true);
     setIsLoginMode(!isLoginMode);
   };
 
@@ -580,10 +592,31 @@ export const AuthPage: React.FC = () => {
                 </FormField>
               )}
 
+              {!isLoginMode && (
+                <div>
+                  <label className="flex items-start gap-2.5 min-h-[44px] py-1 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={whatsappOptIn}
+                      onChange={e => setWhatsappOptIn(e.target.checked)}
+                      className="mt-0.5 w-5 h-5 shrink-0 accent-allura-goldDark rounded border-allura-border"
+                    />
+                    <span className="text-[11px] font-sans text-allura-muted leading-relaxed">
+                      Send me offers, new arrivals and exclusive coupons on WhatsApp. You can stop anytime by replying STOP.
+                    </span>
+                  </label>
+                  {!whatsappOptIn && (
+                    <p className="text-[11px] font-sans text-rose-600 mt-1">
+                      Please accept WhatsApp offers to register.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <button
                 type="submit"
-                disabled={isLoading}
-                className="w-full bg-allura-darkBrown hover:bg-allura-softBrown text-white py-3 rounded-xl text-xs font-sans font-bold tracking-widest uppercase transition-colors flex items-center justify-center gap-2 mt-2 disabled:opacity-50"
+                disabled={isLoading || (!isLoginMode && !whatsappOptIn)}
+                className="w-full bg-allura-darkBrown hover:bg-allura-softBrown text-white py-3 rounded-xl text-xs font-sans font-bold tracking-widest uppercase transition-colors flex items-center justify-center gap-2 mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isLoading ? (
                   <span className="w-4 h-4 rounded-full border-2 border-allura-gold border-t-transparent animate-spin" />

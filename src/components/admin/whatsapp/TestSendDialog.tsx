@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Loader2, Check, X as XIcon, Trash2, Plus } from 'lucide-react';
 import { Modal } from '../../common/Modal';
 import {
   testWhatsAppCampaign,
-  whatsappCampaignErrorMessage,
-  whatsappCampaignErrorCode,
+  whatsappCampaignDisplayMessage,
 } from '../../../service/whatsappCampaigns';
 import { useAdmin } from '../../../context/AdminContext';
 import { readLocal, writeLocal } from '../../../utils/whatsappLocalStore';
@@ -14,6 +13,8 @@ interface TestSendDialogProps {
   onClose: () => void;
   campaignId: string;
   defaultPhone?: string;
+  /** Seeds the "Name (for {name})" field so the admin sees the substitution immediately instead of a blank field. */
+  defaultName?: string;
   onSuccess: (message: string) => void;
 }
 
@@ -31,13 +32,20 @@ interface SendResult {
 const SEND_GAP_MS = 500;
 
 /** Test-send dialog with a saved "test numbers" manager and sequential multi-number sending. */
-export const TestSendDialog: React.FC<TestSendDialogProps> = ({ open, onClose, campaignId, defaultPhone, onSuccess }) => {
+export const TestSendDialog: React.FC<TestSendDialogProps> = ({ open, onClose, campaignId, defaultPhone, defaultName, onSuccess }) => {
   const { currentAdmin } = useAdmin();
   const adminId = currentAdmin?.id || '';
 
   const [savedNumbers, setSavedNumbers] = useState<SavedTestNumber[]>(() => readLocal(adminId, 'test-numbers', []));
   const [selected, setSelected] = useState<Set<string>>(() => new Set(defaultPhone ? [defaultPhone] : []));
-  const [name, setName] = useState('');
+  const [name, setName] = useState(defaultName || '');
+
+  // Re-seed the name field from the campaign's preview name each time the dialog opens, so it's
+  // never blank by default — but never overwrite what the admin is actively typing.
+  useEffect(() => {
+    if (open) setName(prev => prev || defaultName || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   const [newPhone, setNewPhone] = useState('');
   const [newLabel, setNewLabel] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -83,12 +91,7 @@ export const TestSendDialog: React.FC<TestSendDialogProps> = ({ open, onClose, c
     });
   };
 
-  const errorFor = (err: any): string => {
-    const code = whatsappCampaignErrorCode(err);
-    if (code === 'TEMPLATE_NOT_APPROVED') return 'Waiting for Meta approval.';
-    if (code === 'WHATSAPP_SEND_FAILED') return whatsappCampaignErrorMessage(err, 'Could not send.');
-    return whatsappCampaignErrorMessage(err, 'Could not send.');
-  };
+  const errorFor = (err: any): string => whatsappCampaignDisplayMessage(err, 'Could not send.');
 
   const handleSend = async () => {
     const phones = Array.from(selected);
@@ -131,11 +134,14 @@ export const TestSendDialog: React.FC<TestSendDialogProps> = ({ open, onClose, c
           <input
             id="test-send-name"
             type="text"
+            maxLength={60}
             value={name}
             onChange={e => setName(e.target.value)}
+            placeholder="there"
             style={{ fontSize: 16 }}
             className="w-full min-h-[44px] p-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800"
           />
+          <p className="text-[10px] text-allura-muted mt-1">Left empty, the backend uses "there".</p>
         </div>
 
         <div>

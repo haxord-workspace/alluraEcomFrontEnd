@@ -83,6 +83,10 @@ export interface WhatsAppAudiencePreview {
   optedOutByReply: number;
   duplicatePhone: number;
   unsupportedCountry?: number;
+  /** matched = willReceive + notOptedIn + noPhone + optedOutByReply + unsupportedCountry + duplicatePhone */
+  matched?: number;
+  /** Only live after the backend's next merge — missing means 0, never a crash. */
+  notOptedIn?: number;
 }
 
 export interface WhatsAppButtonValue {
@@ -150,7 +154,7 @@ export interface WhatsAppCampaignInput {
   audience: WhatsAppAudience;
 }
 
-export type WhatsAppRecipientStatus = 'PENDING' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | string;
+export type WhatsAppRecipientStatus = 'PENDING' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | 'SKIPPED' | 'CANCELLED' | string;
 
 export interface WhatsAppRecipient {
   id: string;
