@@ -17,7 +17,10 @@ const CARDS: { key: keyof WhatsAppCampaignStats; label: string; tone: string }[]
 export const StatCards: React.FC<StatCardsProps> = ({ stats }) => (
   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
     {CARDS.map(card => (
-      <div key={card.key} className="bg-white border border-stone-200 rounded-2xl p-4 shadow-xs space-y-1">
+      <div
+        key={card.key}
+        className={`bg-white border border-stone-200 rounded-2xl p-4 shadow-xs space-y-1 ${card.key === 'total' ? 'col-span-2 sm:col-span-1' : ''}`}
+      >
         <span className="text-[10px] font-bold uppercase text-stone-400">{card.label}</span>
         <p className={`font-serif text-2xl font-bold ${card.tone}`}>{stats[card.key] ?? 0}</p>
       </div>

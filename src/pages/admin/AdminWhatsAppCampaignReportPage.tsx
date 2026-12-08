@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  Loader2, Edit3, X, Trash2, Send, FlaskConical, RefreshCw, Copy, Check, Download, Files,
+  Loader2, Edit3, X, Trash2, Send, FlaskConical, RefreshCw, Copy, Check, Download, Files, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { useAdmin } from '../../context/AdminContext';
 import { useShop } from '../../context/ShopContext';
@@ -36,6 +36,17 @@ const formatDateTime = (value?: string | null) => {
 };
 
 const pct = (num: number, den: number) => (den > 0 ? Math.round((num / den) * 100) : 0);
+
+/** Keeps emoji glyphs crisp on Windows Chrome (which otherwise renders some as an empty box) across every preview text node. */
+const EMOJI_SAFE_FONT = 'inherit, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+
+/**
+ * Display-only cleanup for the preview: strips variation selectors (U+FE0E/FE0F), the most common
+ * cause of an emoji rendering as an empty box when the installed font has no colour glyph for that
+ * exact codepoint pairing — the base character usually still renders without it. Never touches the
+ * saved campaign text, only what this page shows on screen.
+ */
+const sanitizeEmojiForPreview = (text: string): string => text.replace(/[︎️]/g, '');
 
 const csvEscape = (value: string): string => {
   const needsQuoting = /[",\n]/.test(value);
@@ -73,6 +84,7 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(true);
 
   const [exportState, setExportState] = useState<{ page: number; totalPages: number } | null>(null);
   const exportCancelRef = useRef(false);
@@ -185,7 +197,7 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
     setIsBusy(true);
     try {
       const created = await duplicateWhatsAppCampaign(campaign);
-      showToast('Campaign duplicated as a new draft', 'success');
+      showToast('Opened as a new draft copy', 'success');
       navigate(`/admin/whatsapp-campaigns/${created.id}/edit`);
     } catch (err) {
       showToast(whatsappCampaignDisplayMessage(err, 'Could not duplicate this campaign'), 'error');
@@ -301,6 +313,19 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
     { label: 'Read', value: stats.read, base: stats.total },
   ];
 
+  const campaignSummarySentence = (() => {
+    if (campaign.status === 'DRAFT') return 'This campaign hasn\'t been sent yet.';
+    if (campaign.status === 'SCHEDULED') return `Scheduled to go out to ${stats.total} customer${stats.total === 1 ? '' : 's'}.`;
+    if (campaign.status === 'CANCELLED') return 'This campaign was cancelled before it finished sending.';
+    if (stats.total === 0) return 'No customers matched this campaign\'s audience.';
+    const who = `Sent to ${stats.total} customer${stats.total === 1 ? '' : 's'}`;
+    const parts: string[] = [];
+    if (stats.delivered > 0) parts.push(`${stats.delivered} delivered`);
+    if (stats.read > 0) parts.push(`${stats.read} read`);
+    if (stats.failed > 0) parts.push(`${stats.failed} failed`);
+    return parts.length > 0 ? `${who}. ${parts.join(', ')}.` : `${who}.`;
+  })();
+
   const canCancel = canAct && (campaign.status === 'SCHEDULED' || campaign.status === 'SENDING');
   const canDelete = canAct && ['DRAFT', 'CANCELLED', 'FAILED'].includes(campaign.status);
   const canEdit = canAct && campaign.status === 'DRAFT';
@@ -354,7 +379,7 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
               disabled={isBusy}
               className="px-3 py-2.5 min-h-[44px] flex items-center gap-1.5 text-xs font-sans font-semibold border border-stone-200 rounded-xl text-stone-700 hover:bg-stone-50 disabled:opacity-50"
             >
-              <Files size={13} /> Duplicate
+              <Files size={13} /> Edit as new copy
             </button>
           )}
           {canDelete && (
@@ -409,6 +434,8 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
         <span aria-live="polite">Updated {lastUpdated ? formatDateTime(lastUpdated.toISOString()) : '—'}</span>
       </div>
 
+      <p className="text-xs font-sans text-stone-600">{campaignSummarySentence}</p>
+
       <StatCards stats={stats} />
 
       <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-xs space-y-4">
@@ -423,31 +450,41 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
         </div>
 
         {/* Delivery funnel: Total -> Sent -> Delivered -> Read, pure CSS bars */}
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {funnelSteps.map(step => (
-            <div key={step.label} className="flex items-center gap-3 text-xs font-sans">
-              <span className="w-16 shrink-0 text-stone-500">{step.label}</span>
+            <div key={step.label} className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-xs font-sans">
+              <div className="flex items-center justify-between sm:contents">
+                <span className="sm:w-16 sm:shrink-0 text-stone-500">{step.label}</span>
+                <span className="sm:hidden font-semibold text-stone-800">
+                  {step.value} ({pct(step.value, step.base)}%)
+                </span>
+              </div>
               <div className="flex-1 h-5 bg-stone-100 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-[#561C08]/80 rounded-full transition-all"
                   style={{ width: `${pct(step.value, step.base)}%` }}
                 />
               </div>
-              <span className="w-20 shrink-0 text-right font-semibold text-stone-800">
+              <span className="hidden sm:inline sm:w-20 sm:shrink-0 text-right font-semibold text-stone-800">
                 {step.value} ({pct(step.value, step.base)}%)
               </span>
             </div>
           ))}
           {stats.failed > 0 && (
-            <div className="flex items-center gap-3 text-xs font-sans">
-              <span className="w-16 shrink-0 text-rose-600">Failed</span>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-xs font-sans">
+              <div className="flex items-center justify-between sm:contents">
+                <span className="sm:w-16 sm:shrink-0 text-rose-600">Failed</span>
+                <span className="sm:hidden font-semibold text-rose-700">
+                  {stats.failed} ({pct(stats.failed, stats.total)}%)
+                </span>
+              </div>
               <div className="flex-1 h-5 bg-rose-50 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-rose-500 rounded-full transition-all"
                   style={{ width: `${pct(stats.failed, stats.total)}%` }}
                 />
               </div>
-              <span className="w-20 shrink-0 text-right font-semibold text-rose-700">
+              <span className="hidden sm:inline sm:w-20 sm:shrink-0 text-right font-semibold text-rose-700">
                 {stats.failed} ({pct(stats.failed, stats.total)}%)
               </span>
             </div>
@@ -459,11 +496,11 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
           <span>Read rate: <strong className="text-stone-800">{readRate}%</strong></span>
         </div>
 
-        <div className="flex flex-wrap gap-2 pt-1 border-t border-stone-100">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 pt-1 border-t border-stone-100">
           <button
             type="button"
             onClick={handleCopySummary}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs font-sans font-semibold text-stone-600 hover:text-stone-900"
+            className="w-full sm:w-auto inline-flex items-center justify-center sm:justify-start gap-1.5 min-h-[44px] px-3 text-xs font-sans font-semibold text-stone-600 hover:text-stone-900 border border-stone-200 sm:border-0 rounded-xl sm:rounded-none"
           >
             {copiedSummary ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
             Copy summary
@@ -472,7 +509,7 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
             type="button"
             onClick={handleExportCsv}
             disabled={!!exportState}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs font-sans font-semibold text-stone-600 hover:text-stone-900 disabled:opacity-50"
+            className="w-full sm:w-auto inline-flex items-center justify-center sm:justify-start gap-1.5 min-h-[44px] px-3 text-xs font-sans font-semibold text-stone-600 hover:text-stone-900 disabled:opacity-50 border border-stone-200 sm:border-0 rounded-xl sm:rounded-none"
           >
             {exportState ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
             {exportState ? `Exporting ${exportState.page}/${exportState.totalPages}…` : 'Export CSV'}
@@ -481,7 +518,7 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
             <button
               type="button"
               onClick={() => { exportCancelRef.current = true; }}
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs font-sans font-semibold text-rose-600 hover:text-rose-800"
+              className="w-full sm:w-auto inline-flex items-center justify-center sm:justify-start gap-1.5 min-h-[44px] px-3 text-xs font-sans font-semibold text-rose-600 hover:text-rose-800"
             >
               Cancel export
             </button>
@@ -490,37 +527,58 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
       </div>
 
       <div className="grid lg:grid-cols-[1fr_320px] gap-5">
-        <RecipientsTable campaignId={campaign.id} refreshKey={recipientsRefreshKey} />
+        <div className="order-2 lg:order-1">
+          <RecipientsTable campaignId={campaign.id} refreshKey={recipientsRefreshKey} />
+        </div>
 
-        <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-xs">
-          <label className="block text-[10px] uppercase font-bold text-stone-500 mb-3">Message preview</label>
+        <div className="order-1 lg:order-2 lg:sticky lg:top-5 lg:self-start bg-white border border-stone-200 rounded-2xl p-5 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setMobilePreviewOpen(o => !o)}
+            className="w-full flex items-center justify-between lg:pointer-events-none lg:cursor-default mb-3"
+          >
+            <label className="block text-[10px] uppercase font-bold text-stone-500">Message preview</label>
+            <span className="lg:hidden text-stone-400">
+              {mobilePreviewOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </span>
+          </button>
+          <div className={mobilePreviewOpen ? 'block' : 'hidden lg:block'}>
           {campaign.preview ? (
             <div className="max-w-[280px] mx-auto bg-[#E5DDD5] rounded-2xl p-3">
               <div className="bg-white rounded-xl rounded-tl-sm shadow-sm p-3 space-y-1.5">
-                {campaign.preview.headerFormat === 'IMAGE' && campaign.preview.header && (
+                {campaign.preview.header.kind === 'IMAGE' && campaign.preview.header.imageUrl && (
                   <img
-                    src={campaign.preview.header}
+                    src={campaign.preview.header.imageUrl}
                     alt="Header"
                     className="w-full h-28 object-cover rounded-lg -m-3 mb-1.5"
                     style={{ width: 'calc(100% + 1.5rem)' }}
                   />
                 )}
-                {campaign.preview.headerFormat === 'TEXT' && campaign.preview.header && (
-                  <p className="text-sm font-bold text-stone-900">{campaign.preview.header}</p>
+                {campaign.preview.header.kind === 'TEXT' && campaign.preview.header.text && (
+                  <p
+                    className="text-sm font-bold text-stone-900"
+                    style={{ fontFamily: EMOJI_SAFE_FONT }}
+                  >
+                    {sanitizeEmojiForPreview(campaign.preview.header.text)}
+                  </p>
                 )}
                 <p
                   className="text-sm text-stone-800 whitespace-pre-line leading-snug"
-                  style={{ fontFamily: 'inherit, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif' }}
+                  style={{ fontFamily: EMOJI_SAFE_FONT }}
                 >
-                  {campaign.preview.body || '—'}
+                  {campaign.preview.body ? sanitizeEmojiForPreview(campaign.preview.body) : '—'}
                 </p>
-                {campaign.preview.footer && <p className="text-[11px] text-stone-400">{campaign.preview.footer}</p>}
+                {campaign.preview.footer && (
+                  <p className="text-[11px] text-stone-400" style={{ fontFamily: EMOJI_SAFE_FONT }}>
+                    {sanitizeEmojiForPreview(campaign.preview.footer)}
+                  </p>
+                )}
               </div>
               {campaign.preview.buttons.length > 0 && (
                 <div className="mt-1.5 bg-white rounded-xl shadow-sm divide-y divide-stone-100 overflow-hidden">
-                  {campaign.preview.buttons.map(button => (
-                    <div key={button.index} className="px-3 py-2 text-center text-[13px] font-medium text-blue-600">
-                      {button.text || (button.type === 'QUICK_REPLY' ? 'Quick reply' : 'Open link')}
+                  {campaign.preview.buttons.map((button, i) => (
+                    <div key={i} className="px-3 py-2 text-center text-[13px] font-medium text-blue-600" style={{ fontFamily: EMOJI_SAFE_FONT }}>
+                      {button.text ? sanitizeEmojiForPreview(button.text) : (button.type === 'QUICK_REPLY' ? 'Quick reply' : 'Open link')}
                     </div>
                   ))}
                 </div>
@@ -529,6 +587,7 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
           ) : (
             <p className="text-xs text-stone-400 font-sans">No preview available.</p>
           )}
+          </div>
         </div>
       </div>
 

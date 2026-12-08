@@ -8,7 +8,7 @@ interface WhatsAppPreviewProps {
   headerText?: string;
   bodyValues: string[];
   buttonValues: WhatsAppButtonValue[];
-  /** Replaces {name} in the preview; editable "Preview as" name, defaults to "Ayesha". */
+  /** Replaces {name} in the preview; a real customer's first name, chosen via "Preview as". */
   previewName?: string;
   theme?: 'light' | 'dark';
 }
@@ -69,7 +69,7 @@ export const WhatsAppPreview: React.FC<WhatsAppPreviewProps> = ({
   headerText,
   bodyValues,
   buttonValues,
-  previewName = 'Ayesha',
+  previewName = '',
   theme = 'light',
 }) => {
   if (!template) {
@@ -111,7 +111,7 @@ export const WhatsAppPreview: React.FC<WhatsAppPreviewProps> = ({
             )}
             <HighlightedPreviewBody text={template.body.text} bodyValues={bodyValues} previewName={previewName} textClass={`text-sm ${bodyText}`} />
             {template.footer && (
-              <p className={`text-[11px] ${footerText}`}>{template.footer}</p>
+              <p className={`text-[11px] ${footerText}`} style={{ fontFamily: EMOJI_SAFE_FONT }}>{template.footer}</p>
             )}
             <p className="text-[10px] text-stone-400 text-right">12:00 pm</p>
           </div>
@@ -122,6 +122,7 @@ export const WhatsAppPreview: React.FC<WhatsAppPreviewProps> = ({
               <div
                 key={button.index}
                 className="px-3 py-2 text-center text-[13px] font-medium text-blue-500"
+                style={{ fontFamily: EMOJI_SAFE_FONT }}
               >
                 {buttonLabel(button, buttonValues, button.index)}
               </div>
