@@ -45,7 +45,88 @@ interface TemplateFieldsProps {
   fieldErrors: Record<string, string>;
   /** Storefront origin, for a dynamic URL button whose template didn't send a fixed prefix. */
   storefrontOrigin: string;
+  /** Real collections/categories for the "Link ending" dropdown — slug only, no leading "/". */
+  collectionLinkOptions: { name: string; slug: string }[];
+  categoryLinkOptions: { name: string; slug: string }[];
+  /** Header images used by this admin's past campaigns, newest first, no duplicates — for "Choose from previous campaigns". */
+  previousHeaderImages: string[];
 }
+
+/** Strips a leading slash so the saved value never duplicates the one the dropdown already shows. */
+const stripLeadingSlash = (value: string) => value.replace(/^\/+/, '');
+
+/**
+ * "Link ending" for a dynamic URL button: a dropdown of real collections/categories (never a
+ * free-form box by default), plus "Other link" for anything else. Mirrors NameVariableControl's
+ * resetKey-derived mode so a saved value that doesn't match a known slug still shows correctly.
+ */
+const LinkEndingControl: React.FC<{
+  resetKey: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: { name: string; slug: string; group: string }[];
+  fieldErrorText?: string;
+}> = ({ resetKey, value, onChange, options, fieldErrorText }) => {
+  const isKnown = (v: string) => options.some(o => o.slug === v);
+  const [mode, setMode] = useState<'list' | 'custom'>(() => (value && !isKnown(value) ? 'custom' : 'list'));
+  const [customValue, setCustomValue] = useState(() => (value && !isKnown(value) ? value : ''));
+  const lastResetKey = useRef(resetKey);
+  if (lastResetKey.current !== resetKey) {
+    lastResetKey.current = resetKey;
+    const custom = !!value && !isKnown(value);
+    setMode(custom ? 'custom' : 'list');
+    setCustomValue(custom ? value : '');
+  }
+
+  return (
+    <div>
+      <select
+        value={mode === 'list' ? value : '__other__'}
+        onChange={e => {
+          if (e.target.value === '__other__') {
+            setMode('custom');
+            onChange(customValue);
+          } else {
+            setMode('list');
+            onChange(e.target.value);
+          }
+        }}
+        style={{ fontSize: 16 }}
+        className="w-full min-h-[44px] p-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800"
+      >
+        <option value="">Choose a page…</option>
+        {['Collections', 'Categories'].map(group => {
+          const inGroup = options.filter(o => o.group === group);
+          if (!inGroup.length) return null;
+          return (
+            <optgroup key={group} label={group}>
+              {inGroup.map(o => (
+                <option key={o.slug} value={o.slug}>{o.name}</option>
+              ))}
+            </optgroup>
+          );
+        })}
+        <option value="__other__">Other link…</option>
+      </select>
+      {mode === 'custom' && (
+        <input
+          type="text"
+          value={customValue}
+          onChange={e => {
+            const next = stripLeadingSlash(e.target.value);
+            setCustomValue(next);
+            onChange(next);
+          }}
+          onKeyDown={blockEnter}
+          placeholder="Type the page path, e.g. shop/new-arrivals"
+          style={{ fontSize: 16 }}
+          className="w-full mt-2 min-h-[44px] p-2.5 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800"
+        />
+      )}
+      {fieldErrorText && <p className="text-[11px] text-rose-600 mt-1">{fieldErrorText}</p>}
+    </div>
+  );
+};
 
 const fieldError = (errors: Record<string, string>, path: string) => errors[path];
 
@@ -265,7 +346,14 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
   coupons,
   fieldErrors,
   storefrontOrigin,
+  collectionLinkOptions,
+  categoryLinkOptions,
+  previousHeaderImages,
 }) => {
+  const linkOptions = [
+    ...collectionLinkOptions.map(o => ({ ...o, group: 'Collections' })),
+    ...categoryLinkOptions.map(o => ({ ...o, group: 'Categories' })),
+  ];
   const { currentAdmin } = useAdmin();
   const adminId = currentAdmin?.id || '';
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -275,6 +363,15 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
   const headerInputRef = useRef<HTMLInputElement>(null);
   const [snippets, setSnippets] = useState<SnippetEntry[]>(() => readLocal(adminId, 'snippets', []));
   const [snippetMenuFor, setSnippetMenuFor] = useState<number | null>(null);
+  const [isDraggingHeaderImage, setIsDraggingHeaderImage] = useState(false);
+  const [showPreviousImages, setShowPreviousImages] = useState(false);
+  const [messageViewMode, setMessageViewMode] = useState<'chat' | 'form'>('form');
+  const [chatEditingTarget, setChatEditingTarget] = useState<string | null>(null);
+  const lastChatResetKey = useRef(resetKey);
+  if (lastChatResetKey.current !== resetKey) {
+    lastChatResetKey.current = resetKey;
+    setChatEditingTarget(null);
+  }
 
   const setBodyValue = (index: number, value: string) => {
     const next = [...bodyValues];
@@ -319,13 +416,6 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
   const setButtonValue = (index: number, value: string) => {
     const existing = buttonValues.filter(v => v.index !== index);
     onButtonValuesChange([...existing, { index, value }]);
-  };
-
-  /** Strips a leading "/" and surrounding spaces — the saved value is the link ending only. */
-  const stripButtonValue = (index: number) => {
-    const current = getButtonValue(index);
-    const cleaned = current.trim().replace(/^\/+/, '');
-    if (cleaned !== current) setButtonValue(index, cleaned);
   };
 
   const getButtonValue = (index: number) => buttonValues.find(v => v.index === index)?.value ?? '';
@@ -391,24 +481,60 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
               </div>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploadProgress !== null}
-              className="w-full min-h-[44px] flex items-center justify-center gap-2 p-3 border-2 border-dashed border-stone-300 rounded-xl text-stone-500 hover:border-stone-400 hover:text-stone-700 text-xs font-sans disabled:opacity-60"
+            <div
+              onDragOver={e => { e.preventDefault(); setIsDraggingHeaderImage(true); }}
+              onDragLeave={() => setIsDraggingHeaderImage(false)}
+              onDrop={e => {
+                e.preventDefault();
+                setIsDraggingHeaderImage(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file) void handleFileSelect(file);
+              }}
             >
-              {uploadProgress !== null ? (
-                <>
-                  <Loader2 size={14} className="animate-spin" />
-                  <span>Uploading… {uploadProgress}%</span>
-                </>
-              ) : (
-                <>
-                  <Upload size={14} />
-                  <span>Upload image (JPG/PNG, up to 5 MB)</span>
-                </>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadProgress !== null}
+                className={`w-full min-h-[44px] flex items-center justify-center gap-2 p-3 border-2 border-dashed rounded-xl text-xs font-sans disabled:opacity-60 ${
+                  isDraggingHeaderImage ? 'border-[#561C08] bg-[#561C08]/5 text-[#561C08]' : 'border-stone-300 text-stone-500 hover:border-stone-400 hover:text-stone-700'
+                }`}
+              >
+                {uploadProgress !== null ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>Uploading… {uploadProgress}%</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload size={14} />
+                    <span>{isDraggingHeaderImage ? 'Drop image to upload' : 'Upload or drag in an image (JPG/PNG, up to 5 MB)'}</span>
+                  </>
+                )}
+              </button>
+              {previousHeaderImages.length > 0 && uploadProgress === null && (
+                <button
+                  type="button"
+                  onClick={() => setShowPreviousImages(o => !o)}
+                  className="mt-1.5 text-[11px] font-sans font-semibold text-[#561C08] hover:underline"
+                >
+                  {showPreviousImages ? 'Hide previous campaign images' : 'Choose from previous campaigns'}
+                </button>
               )}
-            </button>
+              {showPreviousImages && (
+                <div className="mt-1.5 flex gap-2 overflow-x-auto pb-1">
+                  {previousHeaderImages.map(url => (
+                    <button
+                      key={url}
+                      type="button"
+                      onClick={() => { onHeaderMediaUrlChange(url); setShowPreviousImages(false); }}
+                      className="shrink-0 w-16 h-16 rounded-lg overflow-hidden border border-stone-200 hover:border-stone-400"
+                    >
+                      <img src={url} alt="Previous header" className="w-full h-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
           <input
             ref={fileInputRef}
@@ -428,6 +554,190 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
         </div>
       )}
 
+      <div className="flex items-center justify-between -mb-1">
+        <p className="text-[10px] uppercase font-bold text-stone-500">Write your message</p>
+        <div className="flex items-center gap-0.5 bg-stone-100 rounded-lg p-0.5">
+          <button
+            type="button"
+            onClick={() => setMessageViewMode('chat')}
+            className={`px-2.5 py-1.5 min-h-[32px] rounded-md text-[11px] font-sans font-semibold transition-colors ${
+              messageViewMode === 'chat' ? 'bg-white text-stone-800 shadow-xs' : 'text-stone-500 hover:text-stone-700'
+            }`}
+          >
+            Message view
+          </button>
+          <button
+            type="button"
+            onClick={() => setMessageViewMode('form')}
+            className={`px-2.5 py-1.5 min-h-[32px] rounded-md text-[11px] font-sans font-semibold transition-colors ${
+              messageViewMode === 'form' ? 'bg-white text-stone-800 shadow-xs' : 'text-stone-500 hover:text-stone-700'
+            }`}
+          >
+            Simple form view
+          </button>
+        </div>
+      </div>
+
+      {messageViewMode === 'chat' ? (
+        <div className="bg-[#E5DDD5] rounded-2xl p-3">
+          <div className="bg-white rounded-xl rounded-tl-sm shadow-sm p-3 space-y-1.5">
+            {headerFormat === 'TEXT' && headerVariableCount > 0 && (
+              chatEditingTarget === 'header' ? (
+                <input
+                  ref={headerInputRef}
+                  type="text"
+                  autoFocus
+                  maxLength={60}
+                  value={headerText || ''}
+                  onChange={e => onHeaderTextChange(e.target.value)}
+                  onKeyDown={blockEnter}
+                  onBlur={() => setChatEditingTarget(null)}
+                  style={{ fontSize: 16 }}
+                  className="w-full text-sm font-bold text-stone-900 border border-stone-300 rounded px-1.5 py-1 focus:outline-none"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setChatEditingTarget('header')}
+                  className={`block w-full text-left text-sm font-bold rounded px-0.5 ${
+                    (headerText || '').trim() ? 'text-stone-900' : 'bg-amber-200/70 text-amber-900'
+                  }`}
+                  style={{ fontFamily: EMOJI_SAFE_FONT }}
+                >
+                  {headerText || 'Tap to add header text'}
+                </button>
+              )
+            )}
+            {headerFormat === 'TEXT' && headerVariableCount > 0 && fieldError(fieldErrors, 'headerText') && (
+              <p className="text-[11px] text-rose-600">{fieldError(fieldErrors, 'headerText')}</p>
+            )}
+
+            <p className="whitespace-pre-line leading-snug text-sm text-stone-800" style={{ fontFamily: EMOJI_SAFE_FONT }}>
+              {template.body.text.split(/(\{\{\d+\}\})/g).map((part, i) => {
+                const match = part.match(/^\{\{(\d+)\}\}$/);
+                if (!match) return <React.Fragment key={i}>{part}</React.Fragment>;
+                const idx = Number(match[1]) - 1;
+                const target = `body-${idx}`;
+                const value = bodyValues[idx] ?? (idx === 0 ? NAME_TOKEN : '');
+                if (chatEditingTarget === target) {
+                  return (
+                    <input
+                      key={i}
+                      autoFocus
+                      type="text"
+                      maxLength={1000}
+                      value={value}
+                      onChange={e => setBodyValue(idx, e.target.value)}
+                      onBlur={() => { trimOnBlur(idx); setChatEditingTarget(null); }}
+                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
+                      style={{ fontSize: 16, fontFamily: EMOJI_SAFE_FONT }}
+                      className="inline-block w-40 max-w-full text-sm border border-stone-300 rounded px-1 py-0.5 focus:outline-none"
+                    />
+                  );
+                }
+                const filled = !!value.trim();
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setChatEditingTarget(target)}
+                    className={`rounded px-0.5 font-semibold ${filled ? 'bg-[#561C08]/10 text-[#561C08]' : 'bg-amber-200/70 text-amber-900'}`}
+                  >
+                    {filled ? value : part}
+                  </button>
+                );
+              })}
+            </p>
+            {chatEditingTarget?.startsWith('body-') && (() => {
+              const idx = Number(chatEditingTarget.slice(5));
+              return fieldError(fieldErrors, `bodyValues.${idx}`) ? (
+                <p className="text-[11px] text-rose-600">{fieldError(fieldErrors, `bodyValues.${idx}`)}</p>
+              ) : null;
+            })()}
+            {template.footer && <p className="text-[11px] text-stone-400" style={{ fontFamily: EMOJI_SAFE_FONT }}>{template.footer}</p>}
+          </div>
+
+          {!!template.buttons?.length && (
+            <div className="mt-1.5 bg-white rounded-xl shadow-sm divide-y divide-stone-100 overflow-hidden">
+              {template.buttons.map(button => {
+                const target = `button-${button.index}`;
+                const isEditing = chatEditingTarget === target;
+                if (button.type === 'URL' && button.dynamic) {
+                  return (
+                    <div key={button.index}>
+                      <button
+                        type="button"
+                        onClick={() => setChatEditingTarget(isEditing ? null : target)}
+                        className="w-full px-3 py-2 text-center text-[13px] font-medium text-blue-500 flex items-center justify-center gap-1.5"
+                      >
+                        {button.text || 'Visit website'}
+                        {getButtonValue(button.index) ? (
+                          <span className="text-[10px] text-stone-400 font-normal truncate max-w-[40%]">({getButtonValue(button.index)})</span>
+                        ) : (
+                          <span className="text-[10px] text-amber-600 font-normal">needs a link</span>
+                        )}
+                      </button>
+                      {isEditing && (
+                        <div className="px-3 pb-2.5">
+                          <label className="block text-[10px] text-stone-400 mb-1">
+                            Link ending ({button.urlPrefix || `${storefrontOrigin}/`}…)
+                          </label>
+                          <LinkEndingControl
+                            resetKey={`${resetKey}-link-${button.index}`}
+                            value={getButtonValue(button.index)}
+                            onChange={v => setButtonValue(button.index, v)}
+                            options={linkOptions}
+                            fieldErrorText={fieldError(fieldErrors, `buttonValues.${button.index}`)}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+                if (button.type === 'COPY_CODE') {
+                  return (
+                    <div key={button.index}>
+                      <button
+                        type="button"
+                        onClick={() => setChatEditingTarget(isEditing ? null : target)}
+                        className="w-full px-3 py-2 text-center text-[13px] font-medium text-blue-500 flex items-center justify-center gap-1.5"
+                      >
+                        {couponCode ? `Copy code: ${couponCode}` : (button.text || 'Copy code')}
+                        {!couponCode && <span className="text-[10px] text-amber-600 font-normal">needs a coupon</span>}
+                      </button>
+                      {isEditing && (
+                        <div className="px-3 pb-2.5">
+                          <select
+                            value={couponCode || ''}
+                            onChange={e => handleCouponChange(e.target.value)}
+                            style={{ fontSize: 16 }}
+                            className="w-full min-h-[40px] p-2 bg-stone-50 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-800"
+                          >
+                            <option value="">{activeCoupons.length ? 'Select a coupon…' : 'No active coupons'}</option>
+                            {activeCoupons.map(c => (
+                              <option key={c.id} value={c.code}>{c.code}</option>
+                            ))}
+                          </select>
+                          {fieldError(fieldErrors, 'couponCode') && (
+                            <p className="text-[11px] text-rose-600 mt-1">{fieldError(fieldErrors, 'couponCode')}</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+                return (
+                  <div key={button.index} className="px-3 py-2 text-center text-[13px] font-medium text-blue-500">
+                    {button.text || 'Quick reply'}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <p className="text-[10px] text-stone-500 mt-2 px-0.5">Tap any highlighted text or button to edit it.</p>
+        </div>
+      ) : (
+      <>
       {headerFormat === 'TEXT' && headerVariableCount > 0 && (
         <div>
           <div className="flex items-center justify-between mb-1">
@@ -581,26 +891,16 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
               return (
                 <div key={button.index}>
                   <p className="text-[11px] font-sans font-semibold text-stone-700 mb-1">{button.text || 'Visit website'}</p>
-                  <label className="block text-[10px] text-stone-400 mb-1">Link ending</label>
-                  <div className="flex items-stretch rounded-xl border border-stone-200 bg-stone-50 overflow-hidden">
-                    <span className="px-3 py-2.5 text-xs text-stone-400 font-mono truncate max-w-[45%] flex items-center" title={prefix}>
-                      {prefix}
-                    </span>
-                    <input
-                      type="text"
-                      value={getButtonValue(button.index)}
-                      onChange={e => setButtonValue(button.index, e.target.value)}
-                      onBlur={() => stripButtonValue(button.index)}
-                      onKeyDown={blockEnter}
-                      style={{ fontSize: 16 }}
-                      className="flex-1 min-w-0 min-h-[44px] p-2.5 bg-white focus:outline-none"
-                    />
-                  </div>
+                  <label className="block text-[10px] text-stone-400 mb-1">Link ending ({prefix}…)</label>
+                  <LinkEndingControl
+                    resetKey={`${resetKey}-link-${button.index}`}
+                    value={getButtonValue(button.index)}
+                    onChange={v => setButtonValue(button.index, v)}
+                    options={linkOptions}
+                    fieldErrorText={fieldError(fieldErrors, `buttonValues.${button.index}`)}
+                  />
                   {getButtonValue(button.index).includes(NAME_TOKEN) && (
                     <p className="text-[11px] text-amber-700 mt-1">{NAME_TOKEN} is not replaced in links or coupon codes.</p>
-                  )}
-                  {fieldError(fieldErrors, `buttonValues.${button.index}`) && (
-                    <p className="text-[11px] text-rose-600 mt-1">{fieldError(fieldErrors, `buttonValues.${button.index}`)}</p>
                   )}
                 </div>
               );
@@ -642,6 +942,8 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
             );
           })}
         </div>
+      )}
+      </>
       )}
     </div>
   );
