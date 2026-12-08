@@ -46,11 +46,14 @@ export const TemplatePicker: React.FC<TemplatePickerProps> = ({
           className="flex-1 min-w-0 p-2.5 bg-stone-50 border border-stone-200 rounded-xl font-sans text-sm focus:outline-none focus:border-stone-800 disabled:opacity-60"
         >
           <option value="">Select a template…</option>
-          {templates.map(t => (
-            <option key={t.name} value={t.name} disabled={!t.supported}>
-              {t.name} — {approvalLabel(t.status)}{!t.supported ? ' (unsupported)' : ''}
-            </option>
-          ))}
+          {templates.map(t => {
+            const selectable = t.supported && t.status.toUpperCase() === 'APPROVED';
+            return (
+              <option key={t.name} value={t.name} disabled={!selectable}>
+                {t.name} — {approvalLabel(t.status)}{!t.supported ? ' (unsupported)' : ''}
+              </option>
+            );
+          })}
         </select>
         <button
           type="button"

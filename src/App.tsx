@@ -20,6 +20,7 @@ import { QuickViewModal } from './components/modals/QuickViewModal';
 import { ToastContainer } from './components/common/ToastContainer';
 import { ProtectedRoute } from './components/common/ProtectedRoute';
 import { IOSInstallPrompt } from './components/customer/IOSInstallPrompt';
+import { AddPhoneNumberNudge } from './components/customer/AddPhoneNumberNudge';
 import { LogoIntroOverlay } from './components/common/LogoIntroOverlay';
 // import { AlluraAIAssistant } from './components/customer/AlluraAIAssistant';
 
@@ -234,6 +235,7 @@ export const AppContent: React.FC = () => {
       <SearchModal />
       <QuickViewModal />
       <MobileMenuDrawer />
+      <AddPhoneNumberNudge />
 
       {/* Top Bars (Hidden on minimal checkout) */}
       {!isCheckout && (

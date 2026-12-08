@@ -22,7 +22,7 @@ export const WhatsAppStatusBar: React.FC<WhatsAppStatusBarProps> = ({ status, is
       <div className="flex items-center gap-2 px-3.5 py-2 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 text-xs font-sans">
         <MessageCircle size={14} className="flex-shrink-0" />
         <span>
-          WhatsApp limit: <strong className="font-bold">{status.sentInLast24Hours}</strong> / {status.dailyLimit} customers in the last 24 hours
+          <strong className="font-bold">{status.sentInLast24Hours}</strong> of {status.dailyLimit} used in 24 h
         </span>
       </div>
       {notSetUp && (

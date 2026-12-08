@@ -18,6 +18,9 @@ import {
   duplicateWhatsAppCampaign,
   getWhatsAppRecipients,
   whatsappCampaignErrorMessage,
+  whatsappCampaignDisplayMessage,
+  isCampaignStateConflict,
+  whatsappCampaignErrorCode,
   isNotDeployed,
 } from '../../service/whatsappCampaigns';
 import type { WhatsAppCampaign, WhatsAppRecipient } from '../../types/whatsappCampaign';
@@ -85,12 +88,18 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
       setError(null);
       setLastUpdated(new Date());
     } catch (err) {
-      if (isNotDeployed(err)) setNotDeployed(true);
-      else setError(whatsappCampaignErrorMessage(err, 'Could not load this campaign'));
+      if (isNotDeployed(err)) {
+        setNotDeployed(true);
+      } else if (whatsappCampaignErrorCode(err) === 'CAMPAIGN_NOT_FOUND') {
+        showToast('This campaign no longer exists.', 'error');
+        navigate('/admin/whatsapp-campaigns');
+      } else {
+        setError(whatsappCampaignErrorMessage(err, 'Could not load this campaign'));
+      }
     } finally {
       setIsLoading(false);
     }
-  }, [id]);
+  }, [id, navigate, showToast]);
 
   // Re-run the initial load whenever the :id param changes (back/forward between campaigns)
   useEffect(() => {
@@ -143,7 +152,8 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
       setCampaign(updated);
       showToast('Campaign cancelled', 'info');
     } catch (err) {
-      showToast(whatsappCampaignErrorMessage(err, 'Could not cancel this campaign'), 'error');
+      showToast(whatsappCampaignDisplayMessage(err, 'Could not cancel this campaign'), 'error');
+      if (isCampaignStateConflict(err)) fetchCampaign();
     } finally {
       setIsBusy(false);
     }
@@ -164,7 +174,8 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
       showToast('Campaign deleted', 'info');
       navigate('/admin/whatsapp-campaigns');
     } catch (err) {
-      showToast(whatsappCampaignErrorMessage(err, 'Could not delete this campaign'), 'error');
+      showToast(whatsappCampaignDisplayMessage(err, 'Could not delete this campaign'), 'error');
+      if (isCampaignStateConflict(err)) fetchCampaign();
       setIsBusy(false);
     }
   };
@@ -177,7 +188,8 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
       showToast('Campaign duplicated as a new draft', 'success');
       navigate(`/admin/whatsapp-campaigns/${created.id}/edit`);
     } catch (err) {
-      showToast(whatsappCampaignErrorMessage(err, 'Could not duplicate this campaign'), 'error');
+      showToast(whatsappCampaignDisplayMessage(err, 'Could not duplicate this campaign'), 'error');
+      if (isCampaignStateConflict(err)) fetchCampaign();
     } finally {
       setIsBusy(false);
     }

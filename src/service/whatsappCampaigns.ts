@@ -32,8 +32,55 @@ export const whatsappCampaignFieldErrors = (error: any): Record<string, string> 
 export const whatsappCampaignErrorCode = (error: any): string | undefined =>
   error?.response?.data?.error?.code;
 
-/** The module isn't deployed on this environment yet — endpoints 404 until then */
-export const isNotDeployed = (error: any): boolean => error?.response?.status === 404;
+/**
+ * The module isn't deployed on this environment yet — a true 404 with no error code (a missing
+ * route). A known business 404 (CAMPAIGN_NOT_FOUND / TEMPLATE_NOT_FOUND) always carries a code,
+ * so it's never mistaken for "not deployed".
+ */
+export const isNotDeployed = (error: any): boolean =>
+  error?.response?.status === 404 && !whatsappCampaignErrorCode(error);
+
+/** The four "someone else changed this campaign's status" conflicts — same handling for all. */
+const CAMPAIGN_STATE_CONFLICT_CODES = new Set([
+  'CAMPAIGN_NOT_EDITABLE',
+  'CAMPAIGN_ALREADY_LAUNCHED',
+  'CAMPAIGN_NOT_CANCELLABLE',
+  'CAMPAIGN_NOT_DELETABLE',
+]);
+export const isCampaignStateConflict = (error: any): boolean =>
+  CAMPAIGN_STATE_CONFLICT_CODES.has(whatsappCampaignErrorCode(error) || '');
+
+/**
+ * One shared mapping from the server's error.code to the friendly text this module shows,
+ * falling back to the server's own `message` for anything not special-cased below.
+ */
+export const whatsappCampaignDisplayMessage = (error: any, fallback: string): string => {
+  const status = error?.response?.status;
+  const code = whatsappCampaignErrorCode(error);
+  if (status === 403) return 'Your role needs Push / Email alerts permission.';
+  if (code === 'TEMPLATE_NOT_MARKETING' || code === 'TEMPLATE_NOT_SUPPORTED') {
+    return 'This template can\'t be used for a marketing campaign. Please pick another template.';
+  }
+  if (code === 'TEMPLATE_NOT_FOUND') {
+    return 'This template was removed or renamed in WhatsApp Manager.';
+  }
+  if (code === 'TEMPLATE_NOT_APPROVED') {
+    return 'Waiting for Meta approval.';
+  }
+  if (isCampaignStateConflict(error)) {
+    return "This campaign's status changed.";
+  }
+  if (code === 'CAMPAIGN_NOT_FOUND') {
+    return 'This campaign no longer exists.';
+  }
+  if (code === 'WHATSAPP_MARKETING_DISABLED' || code === 'WHATSAPP_NOT_CONFIGURED') {
+    return whatsappCampaignErrorMessage(error, 'WhatsApp campaigns are turned off on the server.');
+  }
+  if (code === 'EMPTY_AUDIENCE') {
+    return 'No customers can receive this yet.';
+  }
+  return whatsappCampaignErrorMessage(error, fallback);
+};
 
 /** "2026-12-07T00:00:00.000Z" -> "2026-12-07"; already-short values pass through unchanged. */
 const toDateOnly = (value?: string | null): string | undefined => {
@@ -284,17 +331,42 @@ export const getWhatsAppRecipients = async (
   };
 };
 
-/** POST /admin/whatsapp-marketing/audience-preview */
-export const previewWhatsAppAudience = async (audience: WhatsAppAudience): Promise<WhatsAppAudiencePreview> => {
-  const response = await adminApi.post('/admin/whatsapp-marketing/audience-preview', { audience });
-  const data = unwrap(response) || {};
-  return {
-    willReceive: Number(data.willReceive ?? 0),
-    noPhone: Number(data.noPhone ?? 0),
-    optedOutByReply: Number(data.optedOutByReply ?? 0),
-    duplicatePhone: Number(data.duplicatePhone ?? 0),
-    unsupportedCountry: data.unsupportedCountry != null ? Number(data.unsupportedCountry) : undefined,
-  };
+export interface WhatsAppAudiencePreviewDebugInfo {
+  requestBody: { audience: WhatsAppAudience };
+  status?: number;
+  raw?: any;
+  isError?: boolean;
+}
+
+/**
+ * POST /admin/whatsapp-marketing/audience-preview
+ * `onDebug`, when given, receives the exact request body and the raw HTTP status/response
+ * (success or failure) for the Super-Admin-only debug panel in AudienceSelector — it never
+ * changes what is sent or how the return value is computed.
+ */
+export const previewWhatsAppAudience = async (
+  audience: WhatsAppAudience,
+  onDebug?: (info: WhatsAppAudiencePreviewDebugInfo) => void
+): Promise<WhatsAppAudiencePreview> => {
+  const requestBody = { audience };
+  try {
+    const response = await adminApi.post('/admin/whatsapp-marketing/audience-preview', requestBody);
+    onDebug?.({ requestBody, status: response.status, raw: response.data });
+    const data = unwrap(response) || {};
+    return {
+      willReceive: Number(data.willReceive ?? 0),
+      noPhone: Number(data.noPhone ?? 0),
+      optedOutByReply: Number(data.optedOutByReply ?? 0),
+      duplicatePhone: Number(data.duplicatePhone ?? 0),
+      unsupportedCountry: data.unsupportedCountry != null ? Number(data.unsupportedCountry) : undefined,
+      matched: data.matched != null ? Number(data.matched) : undefined,
+      // notOptedIn isn't live on every dev deploy yet — missing/undefined means 0, never a crash.
+      notOptedIn: data.notOptedIn != null ? Number(data.notOptedIn) : undefined,
+    };
+  } catch (err: any) {
+    onDebug?.({ requestBody, status: err?.response?.status, raw: err?.response?.data ?? err?.message, isError: true });
+    throw err;
+  }
 };
 
 /** POST /admin/uploads/image (folder: "whatsapp-campaigns") -> data.url, reusing the shared uploader */
