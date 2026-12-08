@@ -4,9 +4,13 @@ import { Loader2, ChevronDown, ChevronUp, Check, X as XIcon, Sun, Moon, Bookmark
 import { useAdmin } from '../../context/AdminContext';
 import { useShop } from '../../context/ShopContext';
 import { getAdminCoupons } from '../../service/coupons';
+import { getAdminCollections } from '../../service/collection';
+import { getCategories } from '../../service/category';
+import { getAdminCustomers } from '../../service/customers';
 import {
   getWhatsAppStatus,
   getWhatsAppTemplates,
+  getWhatsAppCampaigns,
   getWhatsAppCampaign,
   createWhatsAppCampaign,
   updateWhatsAppCampaign,
@@ -79,12 +83,18 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
 
   const [status, setStatus] = useState<WhatsAppMarketingStatus | null>(null);
   const [isStatusLoading, setIsStatusLoading] = useState(true);
+  const [statusError, setStatusError] = useState(false);
 
   const [templates, setTemplates] = useState<WhatsAppTemplate[]>([]);
   const [isTemplatesLoading, setIsTemplatesLoading] = useState(true);
   const [isRefreshingTemplates, setIsRefreshingTemplates] = useState(false);
 
   const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [collectionLinkOptions, setCollectionLinkOptions] = useState<{ name: string; slug: string }[]>([]);
+  const [categoryLinkOptions, setCategoryLinkOptions] = useState<{ name: string; slug: string }[]>([]);
+  const [previousHeaderImages, setPreviousHeaderImages] = useState<string[]>([]);
+  const [activeStep, setActiveStep] = useState(1);
+  const stepRefs = useRef<(HTMLDivElement | null)[]>([null, null, null, null]);
 
   const [name, setName] = useState('');
   const [selectedTemplate, setSelectedTemplate] = useState<WhatsAppTemplate | null>(null);
@@ -103,8 +113,13 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
-  const [previewName, setPreviewName] = useState('Ayesha');
+  const [previewName, setPreviewName] = useState('');
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light');
+  const [previewCustomerQuery, setPreviewCustomerQuery] = useState('');
+  const [previewCustomerResults, setPreviewCustomerResults] = useState<{ id: string; name: string }[]>([]);
+  const [previewCustomerLoading, setPreviewCustomerLoading] = useState(false);
+  const [previewCustomerOpen, setPreviewCustomerOpen] = useState(false);
+  const [previewUsesChip, setPreviewUsesChip] = useState(false);
 
   const [testOpen, setTestOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
@@ -203,16 +218,81 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
     setRestoreDismissed(true);
   };
 
-  useEffect(() => {
+  const fetchStatus = () => {
+    setIsStatusLoading(true);
+    setStatusError(false);
     getWhatsAppStatus()
       .then(setStatus)
       .catch(err => {
-        if (!isNotDeployed(err)) console.warn('Failed to load WhatsApp status:', err);
+        if (!isNotDeployed(err)) {
+          console.warn('Failed to load WhatsApp status:', err);
+          setStatusError(true);
+        }
       })
       .finally(() => setIsStatusLoading(false));
+  };
 
+  useEffect(() => {
+    fetchStatus();
     getAdminCoupons().then(setCoupons).catch(() => setCoupons([]));
+    getAdminCollections()
+      .then(list =>
+        setCollectionLinkOptions(
+          list
+            .filter(c => !!c.slug)
+            .map(c => ({ name: c.name, slug: String(c.slug).replace(/^\/+/, '') }))
+        )
+      )
+      .catch(() => setCollectionLinkOptions([]));
+    getCategories()
+      .then(list =>
+        setCategoryLinkOptions(list.map(c => ({ name: c.name, slug: c.slug.replace(/^\/+/, '') })))
+      )
+      .catch(() => setCategoryLinkOptions([]));
+    getWhatsAppCampaigns({ limit: 50 })
+      .then(({ campaigns: list }) => {
+        const urls = Array.from(new Set(list.map(c => c.headerMediaUrl).filter((u): u is string => !!u)));
+        setPreviousHeaderImages(urls.slice(0, 12));
+      })
+      .catch(() => setPreviousHeaderImages([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const firstNameOf = (fullName: string) => fullName.trim().split(/\s+/)[0] || '';
+
+  // Default "Preview as" to a real customer's first name when one is available;
+  // there is no "opted-in" filter on this endpoint, so this is simply the first
+  // customer the CRM list returns. With no customers at all, fall back to the
+  // literal "{name}" chip so the preview still makes sense.
+  useEffect(() => {
+    getAdminCustomers({ limit: 1 })
+      .then(({ customers }) => {
+        if (customers[0]?.name) {
+          setPreviewName(firstNameOf(customers[0].name));
+        } else {
+          setPreviewName('{name}');
+          setPreviewUsesChip(true);
+        }
+      })
+      .catch(() => {
+        setPreviewName('{name}');
+        setPreviewUsesChip(true);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!previewCustomerOpen) return;
+    const query = previewCustomerQuery.trim();
+    setPreviewCustomerLoading(true);
+    const handle = setTimeout(() => {
+      getAdminCustomers({ search: query || undefined, limit: 8 })
+        .then(({ customers }) => setPreviewCustomerResults(customers.map(c => ({ id: c.id, name: c.name }))))
+        .catch(() => setPreviewCustomerResults([]))
+        .finally(() => setPreviewCustomerLoading(false));
+    }, 300);
+    return () => clearTimeout(handle);
+  }, [previewCustomerQuery, previewCustomerOpen]);
 
   const fetchTemplates = async (refresh = false) => {
     refresh ? setIsRefreshingTemplates(true) : setIsTemplatesLoading(true);
@@ -390,7 +470,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
 
   const savePreset = () => {
     if (!presetsBucket) return;
-    const presetName = window.prompt('Name this preset:');
+    const presetName = window.prompt('Name this saved message:');
     if (!presetName) return;
     const next = [...presets.filter(p => p.name !== presetName), { id: `${Date.now()}`, name: presetName, values: currentPresetValues() }];
     setPresets(next);
@@ -407,7 +487,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
   };
 
   const renamePreset = (preset: PresetEntry) => {
-    const nextName = window.prompt('Rename preset:', preset.name);
+    const nextName = window.prompt('Rename saved message:', preset.name);
     if (!nextName || nextName === preset.name) return;
     const next = presets.map(p => (p.id === preset.id ? { ...p, name: nextName } : p));
     setPresets(next);
@@ -427,6 +507,26 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     if (el instanceof HTMLElement) el.focus({ preventScroll: true });
   };
+
+  const goToStep = (step: number) => {
+    stepRefs.current[step - 1]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  // Highlights the step the user is currently scrolled to in the sticky progress strip.
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      entries => {
+        const visible = entries.filter(e => e.isIntersecting);
+        if (visible.length === 0) return;
+        const topMost = visible.reduce((a, b) => (a.boundingClientRect.top <= b.boundingClientRect.top ? a : b));
+        const idx = stepRefs.current.findIndex(el => el === topMost.target);
+        if (idx !== -1) setActiveStep(idx + 1);
+      },
+      { rootMargin: '-15% 0px -70% 0px', threshold: 0 }
+    );
+    stepRefs.current.forEach(el => el && observer.observe(el));
+    return () => observer.disconnect();
+  }, [selectedTemplate]);
 
   if (notDeployed) {
     return (
@@ -475,15 +575,61 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
   const previewPane = (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <input
-          type="text"
-          value={previewName}
-          onChange={e => setPreviewName(e.target.value)}
-          placeholder="Preview as… (try blank, or a long name)"
-          aria-label="Preview as customer name"
-          style={{ fontSize: 16 }}
-          className="flex-1 min-h-[40px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-800"
-        />
+        <div className="relative flex-1">
+          <input
+            type="text"
+            value={previewCustomerOpen ? previewCustomerQuery : previewUsesChip ? '' : previewName}
+            onChange={e => {
+              setPreviewCustomerQuery(e.target.value);
+              setPreviewCustomerOpen(true);
+            }}
+            onFocus={() => setPreviewCustomerOpen(true)}
+            onBlur={() => setTimeout(() => setPreviewCustomerOpen(false), 150)}
+            placeholder={previewUsesChip ? 'Search a customer to preview as…' : 'Preview as…'}
+            aria-label="Search a customer to preview as"
+            style={{ fontSize: 16 }}
+            className="w-full min-h-[40px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-800"
+          />
+          {previewCustomerOpen && (
+            <div className="absolute z-20 top-full left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-stone-200 rounded-lg shadow-lg">
+              {previewCustomerLoading ? (
+                <div className="px-3 py-2 text-xs text-stone-400">Searching…</div>
+              ) : previewCustomerResults.length === 0 ? (
+                <div className="px-3 py-2 text-xs text-stone-400">No customers found.</div>
+              ) : (
+                previewCustomerResults.map(c => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => {
+                      setPreviewName(firstNameOf(c.name));
+                      setPreviewUsesChip(false);
+                      setPreviewCustomerQuery('');
+                      setPreviewCustomerOpen(false);
+                    }}
+                    className="block w-full text-left px-3 py-2 text-xs text-stone-700 hover:bg-stone-50 truncate"
+                  >
+                    {c.name}
+                  </button>
+                ))
+              )}
+              <button
+                type="button"
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => {
+                  setPreviewName('{name}');
+                  setPreviewUsesChip(true);
+                  setPreviewCustomerQuery('');
+                  setPreviewCustomerOpen(false);
+                }}
+                className="block w-full text-left px-3 py-2 text-xs font-semibold text-stone-500 border-t border-stone-100 hover:bg-stone-50"
+              >
+                Use {'{name}'} placeholder instead
+              </button>
+            </div>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => setPreviewTheme(t => (t === 'light' ? 'dark' : 'light'))}
@@ -515,7 +661,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
         <h1 className="font-serif text-2xl text-[#561C08]">{campaignId ? 'Edit Campaign' : 'New Campaign'}</h1>
       </div>
 
-      <WhatsAppStatusBar status={status} isLoading={isStatusLoading} />
+      <WhatsAppStatusBar status={status} isLoading={isStatusLoading} hasError={statusError} onRetry={fetchStatus} />
 
       {restoreBanner && !restoreDismissed && (
         <div className="flex flex-wrap items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
@@ -541,9 +687,38 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
         </div>
       )}
 
+      {/* Sticky 4-step progress strip */}
+      <div className="sticky top-16 z-10 -mx-1 px-1 py-2 bg-stone-50/95 backdrop-blur-sm">
+        <div className="flex items-center gap-1 sm:gap-2 bg-white border border-stone-200 rounded-xl p-1.5 overflow-x-auto shadow-xs">
+          {[
+            { step: 1, label: 'Choose message' },
+            { step: 2, label: 'Write message' },
+            { step: 3, label: 'Choose customers' },
+            { step: 4, label: 'Review and send' },
+          ].map(({ step, label }) => (
+            <button
+              key={step}
+              type="button"
+              onClick={() => goToStep(step)}
+              className={`flex-1 min-w-[90px] flex items-center justify-center gap-1.5 px-2 py-2 min-h-[36px] rounded-lg text-[11px] font-sans font-semibold whitespace-nowrap transition-colors ${
+                activeStep === step ? 'bg-[#561C08] text-white' : 'text-stone-500 hover:bg-stone-50'
+              }`}
+            >
+              <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] shrink-0 ${
+                activeStep === step ? 'bg-white/20' : 'bg-stone-200 text-stone-600'
+              }`}>{step}</span>
+              <span className="hidden sm:inline">{label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="grid lg:grid-cols-[1fr_340px] gap-5">
         <div className="space-y-5">
-          <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4 shadow-xs">
+          <div
+            ref={el => { stepRefs.current[0] = el; }}
+            className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4 shadow-xs"
+          >
             <div>
               <label className="block text-[10px] uppercase font-bold text-stone-500 mb-1">Campaign name *</label>
               <input
@@ -569,33 +744,37 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
             </div>
           </div>
 
+          <div ref={el => { stepRefs.current[1] = el; }} className="space-y-5">
           <RequestTemplateCard />
 
           {selectedTemplate && (
             <div id="wa-field-fields" className="bg-white border border-stone-200 rounded-2xl p-5 shadow-xs">
               <div className="flex items-center justify-between mb-3">
-                <p className="text-[10px] uppercase font-bold text-stone-500">Field presets</p>
+                <p className="text-[10px] uppercase font-bold text-stone-500">My saved messages</p>
                 <div className="relative">
                   <button
                     type="button"
                     onClick={() => setPresetMenuOpen(o => !o)}
                     className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[32px] text-[11px] font-sans font-semibold border border-stone-200 rounded-lg text-stone-600 hover:bg-stone-50"
                   >
-                    <Bookmark size={12} /> Presets{presets.length > 0 ? ` (${presets.length})` : ''}
+                    <Bookmark size={12} /> Saved messages{presets.length > 0 ? ` (${presets.length})` : ''}
                   </button>
                   {presetMenuOpen && (
-                    <div className="absolute right-0 z-20 mt-1 w-60 bg-white border border-stone-200 rounded-xl shadow-lg py-1 text-xs font-sans">
+                    <div className="absolute right-0 z-20 mt-1 w-64 bg-white border border-stone-200 rounded-xl shadow-lg py-1 text-xs font-sans">
                       <button
                         type="button"
                         onClick={() => { savePreset(); setPresetMenuOpen(false); }}
                         className="w-full text-left px-3 py-2 hover:bg-stone-50 font-semibold text-[#561C08]"
                       >
-                        + Save current as preset
+                        + Save this message
                       </button>
                       {presets.length > 0 && <div className="border-t border-stone-100 my-1" />}
+                      {presets.length === 0 && (
+                        <p className="px-3 py-2 text-stone-400">No saved messages yet.</p>
+                      )}
                       {presets.map(preset => (
                         <div key={preset.id} className="flex items-center justify-between px-3 py-2 hover:bg-stone-50">
-                          <button type="button" onClick={() => loadPreset(preset)} className="flex-1 text-left truncate">
+                          <button type="button" onClick={() => loadPreset(preset)} className="flex-1 text-left truncate" title="Use this message">
                             {preset.name}
                           </button>
                           <button type="button" onClick={() => renamePreset(preset)} aria-label={`Rename ${preset.name}`} className="text-stone-400 hover:text-stone-700 ml-1">
@@ -624,11 +803,15 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
                 couponCode={couponCode}
                 onCouponCodeChange={setCouponCode}
                 coupons={coupons}
+                collectionLinkOptions={collectionLinkOptions}
+                categoryLinkOptions={categoryLinkOptions}
+                previousHeaderImages={previousHeaderImages}
                 fieldErrors={fieldErrors}
                 storefrontOrigin={STOREFRONT_ORIGIN}
               />
             </div>
           )}
+          </div>
 
           {/* Mobile preview toggle */}
           <div className="lg:hidden">
@@ -643,8 +826,12 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
             {mobilePreviewOpen && <div className="mt-3">{previewPane}</div>}
           </div>
 
-          <div id="wa-field-audience" className="bg-white border border-stone-200 rounded-2xl p-5 shadow-xs">
-            <label className="block text-[10px] uppercase font-bold text-stone-500 mb-3">Audience</label>
+          <div
+            ref={el => { stepRefs.current[2] = el; }}
+            id="wa-field-audience"
+            className="bg-white border border-stone-200 rounded-2xl p-5 shadow-xs"
+          >
+            <label className="block text-[10px] uppercase font-bold text-stone-500 mb-3">Choose customers</label>
             <AudienceSelector
               audience={audience}
               onChange={setAudience}
@@ -655,8 +842,8 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
           </div>
 
           {/* Readiness checklist */}
-          <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-xs">
-            <label className="block text-[10px] uppercase font-bold text-stone-500 mb-3">Readiness checklist</label>
+          <div ref={el => { stepRefs.current[3] = el; }} className="bg-white border border-stone-200 rounded-2xl p-5 shadow-xs">
+            <label className="block text-[10px] uppercase font-bold text-stone-500 mb-3">Review and send</label>
             <ul className="space-y-2">
               {checklist.map(item => (
                 <li key={item.key} className="flex items-center justify-between gap-2 text-xs font-sans">
@@ -734,7 +921,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
           open={testOpen}
           onClose={() => setTestOpen(false)}
           campaignId={campaignId}
-          defaultName={previewName}
+          defaultName={previewUsesChip ? '' : previewName}
           onSuccess={msg => showToast(msg, 'success')}
         />
       )}
@@ -755,22 +942,86 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
 };
 
 /** No API call — just builds a copy-pasteable description an admin can paste into a request to the dev/Meta team. */
+const REQUEST_EMOJI_SAFE_FONT = 'inherit, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+const REQUEST_LANGUAGES = ['English', 'Hindi', 'English + Hindi'];
+type RequestButtonType = 'VISIT_WEBSITE' | 'COPY_CODE' | 'QUICK_REPLY';
+interface RequestButtonDraft {
+  id: string;
+  type: RequestButtonType;
+  text: string;
+  url?: string;
+}
+const REQUEST_BUTTON_LABEL: Record<RequestButtonType, string> = {
+  VISIT_WEBSITE: 'Visit website',
+  COPY_CODE: 'Copy coupon code',
+  QUICK_REPLY: 'Quick reply',
+};
+
 const RequestTemplateCard: React.FC = () => {
-  const [purpose, setPurpose] = useState('');
+  const [open, setOpen] = useState(false);
+  const [layoutName, setLayoutName] = useState('');
+  const [language, setLanguage] = useState(REQUEST_LANGUAGES[0]);
+  const [headerType, setHeaderType] = useState<'NONE' | 'TEXT' | 'IMAGE'>('NONE');
+  const [headerText, setHeaderText] = useState('');
+  const [bodyText, setBodyText] = useState('');
+  const [footerText, setFooterText] = useState('');
+  const [buttons, setButtons] = useState<RequestButtonDraft[]>([]);
   const [copied, setCopied] = useState(false);
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const nextBlankNumber = (bodyText.match(/\{\{(\d+)\}\}/g) || []).length + 1;
+
+  const insertBlank = () => {
+    const token = `{{${nextBlankNumber}}}`;
+    const el = bodyRef.current;
+    if (el && document.activeElement === el) {
+      const start = el.selectionStart ?? bodyText.length;
+      const end = el.selectionEnd ?? bodyText.length;
+      setBodyText(bodyText.slice(0, start) + token + bodyText.slice(end));
+    } else {
+      setBodyText(bodyText + token);
+    }
+  };
+
+  const addButton = (type: RequestButtonType) => {
+    if (buttons.length >= 3) return;
+    setButtons([...buttons, { id: `${Date.now()}`, type, text: '', url: type === 'VISIT_WEBSITE' ? '' : undefined }]);
+  };
+  const updateButton = (id: string, patch: Partial<RequestButtonDraft>) =>
+    setButtons(buttons.map(b => (b.id === id ? { ...b, ...patch } : b)));
+  const removeButton = (id: string) => setButtons(buttons.filter(b => b.id !== id));
+
+  // Meta's own template rules — shown as friendly hints, checked only to warn, never to block.
+  const hints: string[] = [];
+  if (headerType === 'TEXT' && headerText.length > 60) hints.push('Header text is usually limited to 60 characters.');
+  if (bodyText.length > 1024) hints.push('Body text is usually limited to 1024 characters.');
+  if (footerText.length > 60) hints.push('Footer text is usually limited to 60 characters.');
+  const blankNumbers = (bodyText.match(/\{\{(\d+)\}\}/g) || []).map(t => Number(t.replace(/\D/g, '')));
+  const expectedBlanks = Array.from({ length: blankNumbers.length }, (_, i) => i + 1);
+  if (blankNumbers.length > 0 && JSON.stringify([...blankNumbers].sort()) !== JSON.stringify(expectedBlanks)) {
+    hints.push('Blanks should be numbered in order with no gaps: {{1}}, {{2}}, {{3}}…');
+  }
+  buttons.forEach(b => {
+    if (b.type === 'QUICK_REPLY' && b.text.length > 25) hints.push('Quick reply button text is usually limited to 25 characters.');
+  });
+  if (buttons.length > 3) hints.push('WhatsApp templates usually allow at most 3 buttons.');
 
   const handleCopy = async () => {
-    const text = [
-      'New WhatsApp template request',
-      '--------------------------------',
-      `Purpose: ${purpose.trim() || '(describe what this message is for)'}`,
+    const lines = [
+      'New WhatsApp message layout request',
+      '--------------------------------------',
+      `Layout name: ${layoutName.trim() || '(name this layout)'}`,
+      `Language: ${language}`,
       'Category: MARKETING',
-      'Header: (none / image / text — specify)',
-      'Body variables needed: (list what changes per customer, e.g. {{1}} name, {{2}} offer)',
-      'Buttons needed: (URL / quick reply / copy code — specify)',
+      `Header: ${headerType === 'NONE' ? 'None' : headerType === 'TEXT' ? `Text — "${headerText}"` : 'Image'}`,
+      `Body: ${bodyText.trim() || '(write the message body, use "Add blank" for anything that changes per customer)'}`,
+      `Footer: ${footerText.trim() || '(none)'}`,
+      buttons.length === 0
+        ? 'Buttons: (none)'
+        : `Buttons:\n${buttons.map((b, i) => `  ${i + 1}. ${REQUEST_BUTTON_LABEL[b.type]}${b.text ? ` — "${b.text}"` : ''}${b.url ? ` (${b.url})` : ''}`).join('\n')}`,
     ].join('\n');
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(lines);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -778,24 +1029,215 @@ const RequestTemplateCard: React.FC = () => {
     }
   };
 
+  if (!open) {
+    return (
+      <div className="bg-stone-50 border border-dashed border-stone-300 rounded-2xl p-4">
+        <p className="text-xs font-sans font-semibold text-stone-700">Don't see the message layout you need?</p>
+        <p className="text-[11px] text-allura-muted mt-0.5 mb-2">
+          Build a request for a new layout and copy it to send to whoever gets your WhatsApp templates approved.
+        </p>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-[11px] font-sans font-semibold border border-stone-200 rounded-lg text-stone-700 hover:bg-white bg-white"
+        >
+          Request a new message layout
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div className="bg-stone-50 border border-dashed border-stone-300 rounded-2xl p-4">
-      <p className="text-xs font-sans font-semibold text-stone-700">Don't see the template you need?</p>
-      <p className="text-[11px] text-allura-muted mt-0.5 mb-2">
-        Describe it below, then copy the request to send to your Meta/WhatsApp template approver. This doesn't create anything automatically.
+    <div className="bg-stone-50 border border-dashed border-stone-300 rounded-2xl p-4 space-y-3">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-sans font-semibold text-stone-700">Request a new message layout</p>
+        <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="text-stone-400 hover:text-stone-700">
+          <XIcon size={14} />
+        </button>
+      </div>
+      <p className="text-[11px] text-allura-muted">
+        This only drafts a request — it does not create a message layout or call WhatsApp/Meta. Copy it and send it to whoever submits templates for approval; approval usually takes anywhere from a few hours to a couple of days.
       </p>
-      <textarea
-        value={purpose}
-        onChange={e => setPurpose(e.target.value)}
-        placeholder="e.g. A reminder for customers with items left in their cart"
-        rows={2}
-        style={{ fontSize: 16 }}
-        className="w-full p-2.5 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800 text-xs"
-      />
+
+      <div className="grid sm:grid-cols-2 gap-3">
+        <div>
+          <label className="block text-[10px] text-stone-400 mb-1">Layout name</label>
+          <input
+            type="text"
+            value={layoutName}
+            onChange={e => setLayoutName(e.target.value)}
+            placeholder="e.g. Abandoned cart reminder"
+            style={{ fontSize: 16 }}
+            className="w-full min-h-[40px] p-2.5 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800 text-xs"
+          />
+        </div>
+        <div>
+          <label className="block text-[10px] text-stone-400 mb-1">Language</label>
+          <select
+            value={language}
+            onChange={e => setLanguage(e.target.value)}
+            style={{ fontSize: 16 }}
+            className="w-full min-h-[40px] p-2.5 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800 text-xs"
+          >
+            {REQUEST_LANGUAGES.map(l => <option key={l} value={l}>{l}</option>)}
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-[10px] text-stone-400 mb-1">Header</label>
+        <div className="flex gap-1.5 mb-1.5">
+          {(['NONE', 'TEXT', 'IMAGE'] as const).map(t => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setHeaderType(t)}
+              className={`px-2.5 py-1 min-h-[32px] text-[11px] font-sans font-semibold rounded-lg border ${
+                headerType === t ? 'bg-[#561C08] text-white border-[#561C08]' : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
+              }`}
+            >
+              {t === 'NONE' ? 'None' : t === 'TEXT' ? 'Text' : 'Image'}
+            </button>
+          ))}
+        </div>
+        {headerType === 'TEXT' && (
+          <input
+            type="text"
+            value={headerText}
+            onChange={e => setHeaderText(e.target.value)}
+            placeholder="A short bold line at the top of the message"
+            style={{ fontSize: 16 }}
+            className="w-full min-h-[40px] p-2.5 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800 text-xs"
+          />
+        )}
+        {headerType === 'IMAGE' && (
+          <p className="text-[11px] text-stone-500">Note in the request that this layout needs an image header.</p>
+        )}
+      </div>
+
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <label className="block text-[10px] text-stone-400">Body</label>
+          <button
+            type="button"
+            onClick={insertBlank}
+            className="text-[11px] font-sans font-semibold text-[#561C08] hover:underline"
+          >
+            + Add blank ({`{{${nextBlankNumber}}}`})
+          </button>
+        </div>
+        <textarea
+          ref={bodyRef}
+          value={bodyText}
+          onChange={e => setBodyText(e.target.value)}
+          placeholder="e.g. Hi {name}, you left something in your cart. Use {{1}} to get it before it's gone."
+          rows={3}
+          style={{ fontSize: 16, fontFamily: REQUEST_EMOJI_SAFE_FONT }}
+          className="w-full p-2.5 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800 text-xs"
+        />
+      </div>
+
+      <div>
+        <label className="block text-[10px] text-stone-400 mb-1">Footer (optional)</label>
+        <input
+          type="text"
+          value={footerText}
+          onChange={e => setFooterText(e.target.value)}
+          placeholder="A small line under the message"
+          style={{ fontSize: 16 }}
+          className="w-full min-h-[40px] p-2.5 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800 text-xs"
+        />
+      </div>
+
+      <div>
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="block text-[10px] text-stone-400">Buttons (optional, up to 3)</label>
+          {buttons.length < 3 && (
+            <div className="flex gap-1">
+              {(['VISIT_WEBSITE', 'COPY_CODE', 'QUICK_REPLY'] as RequestButtonType[]).map(t => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => addButton(t)}
+                  className="px-2 py-1 min-h-[28px] text-[10px] font-sans font-semibold border border-stone-200 rounded-lg text-stone-600 hover:bg-white bg-white"
+                >
+                  + {REQUEST_BUTTON_LABEL[t]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {buttons.length > 0 && (
+          <div className="space-y-1.5">
+            {buttons.map(b => (
+              <div key={b.id} className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-lg px-2 py-1.5">
+                <span className="text-[10px] font-semibold text-stone-500 shrink-0">{REQUEST_BUTTON_LABEL[b.type]}</span>
+                <input
+                  type="text"
+                  value={b.text}
+                  onChange={e => updateButton(b.id, { text: e.target.value })}
+                  placeholder="Button label"
+                  style={{ fontSize: 16 }}
+                  className="flex-1 min-w-0 text-xs px-1.5 py-1 focus:outline-none"
+                />
+                {b.type === 'VISIT_WEBSITE' && (
+                  <input
+                    type="text"
+                    value={b.url || ''}
+                    onChange={e => updateButton(b.id, { url: e.target.value })}
+                    placeholder="Link ending, e.g. shop/new-arrivals"
+                    style={{ fontSize: 16 }}
+                    className="flex-1 min-w-0 text-xs px-1.5 py-1 focus:outline-none"
+                  />
+                )}
+                <button type="button" onClick={() => removeButton(b.id)} aria-label="Remove button" className="text-stone-400 hover:text-rose-600 shrink-0">
+                  <XIcon size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {hints.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 space-y-0.5">
+          {hints.map((hint, i) => (
+            <p key={i} className="text-[11px] text-amber-800">{hint}</p>
+          ))}
+        </div>
+      )}
+
+      <div>
+        <p className="text-[10px] text-stone-400 mb-1">Preview</p>
+        <div className="bg-[#E5DDD5] rounded-2xl p-3 max-w-[280px]">
+          <div className="bg-white rounded-xl rounded-tl-sm shadow-sm p-3 space-y-1.5">
+            {headerType === 'TEXT' && headerText && (
+              <p className="text-sm font-bold text-stone-900" style={{ fontFamily: REQUEST_EMOJI_SAFE_FONT }}>{headerText}</p>
+            )}
+            {headerType === 'IMAGE' && (
+              <div className="w-full aspect-[1200/628] bg-stone-100 rounded-lg flex items-center justify-center text-stone-400 text-[10px]">Image</div>
+            )}
+            <p className="whitespace-pre-line text-sm text-stone-800 leading-snug" style={{ fontFamily: REQUEST_EMOJI_SAFE_FONT }}>
+              {bodyText.trim() || 'Your message will appear here as you type it.'}
+            </p>
+            {footerText && <p className="text-[11px] text-stone-400">{footerText}</p>}
+          </div>
+          {buttons.length > 0 && (
+            <div className="mt-1.5 bg-white rounded-xl shadow-sm divide-y divide-stone-100 overflow-hidden">
+              {buttons.map(b => (
+                <div key={b.id} className="px-3 py-2 text-center text-[13px] font-medium text-blue-500">
+                  {b.text || REQUEST_BUTTON_LABEL[b.type]}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
       <button
         type="button"
         onClick={handleCopy}
-        className="mt-2 flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-[11px] font-sans font-semibold border border-stone-200 rounded-lg text-stone-700 hover:bg-white"
+        className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-[11px] font-sans font-semibold border border-stone-200 rounded-lg text-stone-700 hover:bg-white bg-white"
       >
         <Copy size={12} /> {copied ? 'Copied!' : 'Copy request'}
       </button>

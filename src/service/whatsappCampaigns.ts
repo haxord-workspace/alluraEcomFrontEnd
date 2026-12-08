@@ -12,6 +12,7 @@ import type {
   WhatsAppAudience,
   WhatsAppAudiencePreview,
   WhatsAppCampaignPreview,
+  WhatsAppCampaignPreviewButton,
 } from '../types/whatsappCampaign';
 
 // -----------------------------------------------------------------------------
@@ -90,6 +91,41 @@ const toDateOnly = (value?: string | null): string | undefined => {
 };
 
 /**
+ * Never renders a raw server object: strings/numbers pass through as-is; a WhatsApp-style
+ * component object ({ type, text } or { type, url }) is unwrapped to its text/url/value; anything
+ * else (including null/undefined) becomes ''. Used everywhere a preview-ish field is placed in
+ * JSX, so a shape change on the server (object instead of plain string) can never throw
+ * React error #31 — it just renders as text (or empty) instead of crashing.
+ */
+export const toDisplayText = (value: unknown): string => {
+  if (value == null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number') return String(value);
+  if (typeof value === 'object') {
+    const v = value as Record<string, unknown>;
+    if (typeof v.text === 'string') return v.text;
+    if (typeof v.url === 'string') return v.url;
+    if (typeof v.value === 'string') return v.value;
+  }
+  return '';
+};
+
+const normalizeCampaignPreviewButtons = (rawButtons: unknown): WhatsAppCampaignPreviewButton[] => {
+  if (!Array.isArray(rawButtons)) return [];
+  return rawButtons.map((b: any) => ({
+    type: typeof b?.type === 'string' ? b.type : 'URL',
+    text: toDisplayText(b?.text),
+    ...(b?.url ? { url: toDisplayText(b.url) } : {}),
+  }));
+};
+
+/** kind is always derived from templateSnapshot.header.format — never trusted from a raw preview payload. */
+const campaignPreviewHeaderKind = (snapshot: WhatsAppTemplate | null | undefined): 'IMAGE' | 'TEXT' | 'NONE' => {
+  const format = snapshot?.header?.format;
+  return format === 'IMAGE' ? 'IMAGE' : format === 'TEXT' ? 'TEXT' : 'NONE';
+};
+
+/**
  * Fills {{n}} with the saved values against the server's templateSnapshot, so the report page
  * (and any campaign whose `preview` the server omitted) has something real to render instead of
  * guessing. This never substitutes `{name}` — that placeholder is left as-is; only the live editor
@@ -106,19 +142,18 @@ const buildPreviewFromSnapshot = (
   (bodyValues || []).forEach((value, i) => {
     body = body.split(`{{${i + 1}}}`).join(value ?? '');
   });
-  const headerFormat = snapshot.header?.format;
-  const header =
-    headerFormat === 'IMAGE'
-      ? headerMediaUrl || undefined
-      : headerFormat === 'TEXT'
-        ? headerText || snapshot.header?.text || undefined
-        : undefined;
+  const kind = campaignPreviewHeaderKind(snapshot);
+  const header: WhatsAppCampaignPreview['header'] =
+    kind === 'IMAGE'
+      ? { kind, imageUrl: headerMediaUrl || undefined }
+      : kind === 'TEXT'
+        ? { kind, text: headerText || toDisplayText(snapshot.header?.text) || undefined }
+        : { kind: 'NONE' };
   return {
     header,
-    headerFormat,
-    body,
-    footer: snapshot.footer,
-    buttons: Array.isArray(snapshot.buttons) ? snapshot.buttons : [],
+    body: toDisplayText(body),
+    footer: toDisplayText(snapshot.footer),
+    buttons: normalizeCampaignPreviewButtons(snapshot.buttons),
   };
 };
 
@@ -136,19 +171,23 @@ export const normalizeCampaign = (raw: any): WhatsAppCampaign => {
   const headerMediaUrl = raw?.headerMediaUrl ?? null;
   const headerText = raw?.headerText ?? null;
 
-  // headerFormat is ALWAYS derived from templateSnapshot.header.format, never trusted raw from
-  // the server's preview payload — the snapshot is the one source of truth for what kind of
-  // header this template has (IMAGE/TEXT/NONE).
-  const derivedHeaderFormat = templateSnapshot?.header?.format;
+  // kind is ALWAYS derived from templateSnapshot.header.format, never trusted raw from the
+  // server's preview payload — the snapshot is the one source of truth for what kind of header
+  // this template has (IMAGE/TEXT/NONE).
+  const headerKind = campaignPreviewHeaderKind(templateSnapshot);
 
   const rawPreview = raw?.preview && typeof raw.preview === 'object' ? raw.preview : null;
   const preview: WhatsAppCampaignPreview | undefined = rawPreview
     ? {
-      header: rawPreview.header ?? undefined,
-      headerFormat: derivedHeaderFormat,
-      body: rawPreview.body || '',
-      footer: rawPreview.footer ?? undefined,
-      buttons: Array.isArray(rawPreview.buttons) ? rawPreview.buttons : [],
+      header:
+        headerKind === 'IMAGE'
+          ? { kind: headerKind, imageUrl: headerMediaUrl || toDisplayText(rawPreview.header) || undefined }
+          : headerKind === 'TEXT'
+            ? { kind: headerKind, text: toDisplayText(rawPreview.header) || undefined }
+            : { kind: 'NONE' },
+      body: toDisplayText(rawPreview.body),
+      footer: toDisplayText(rawPreview.footer),
+      buttons: normalizeCampaignPreviewButtons(rawPreview.buttons),
     }
     : buildPreviewFromSnapshot(templateSnapshot, bodyValues, headerMediaUrl, headerText);
 
@@ -193,14 +232,17 @@ const cleanParams = (params?: Record<string, any>) =>
 const omitUndefined = <T extends Record<string, any>>(obj: T): Partial<T> =>
   Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
 
+/** A field the server didn't send at all is treated as "ok" — only an explicit `false` blocks. */
+const notExplicitlyFalse = (value: unknown): boolean => value !== false;
+
 /** GET /admin/whatsapp-marketing/status */
 export const getWhatsAppStatus = async (): Promise<WhatsAppMarketingStatus> => {
   const response = await adminApi.get('/admin/whatsapp-marketing/status');
   const data = unwrap(response) || {};
   return {
-    enabled: !!data.enabled,
-    whatsappConfigured: !!data.whatsappConfigured,
-    templatesConfigured: !!data.templatesConfigured,
+    enabled: notExplicitlyFalse(data.enabled),
+    whatsappConfigured: notExplicitlyFalse(data.whatsappConfigured),
+    templatesConfigured: notExplicitlyFalse(data.templatesConfigured),
     dailyLimit: Number(data.dailyLimit ?? 0),
     sentInLast24Hours: Number(data.sentInLast24Hours ?? 0),
   };

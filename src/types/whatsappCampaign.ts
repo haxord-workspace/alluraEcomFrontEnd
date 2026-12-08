@@ -94,13 +94,31 @@ export interface WhatsAppButtonValue {
   value: string;
 }
 
+export interface WhatsAppCampaignPreviewHeader {
+  kind: 'IMAGE' | 'TEXT' | 'NONE';
+  /** Only meaningful when kind is 'TEXT' */
+  text?: string;
+  /** Only meaningful when kind is 'IMAGE' */
+  imageUrl?: string;
+}
+
+export interface WhatsAppCampaignPreviewButton {
+  type: string;
+  text: string;
+  url?: string;
+}
+
+/**
+ * The clean, render-safe shape normalizeCampaign() always produces — never the server's raw
+ * preview payload, which may send header/body/footer as WhatsApp component objects
+ * ({ type, text }) instead of plain strings. Every field here is a plain string (or a button
+ * array of plain strings), safe to drop straight into JSX.
+ */
 export interface WhatsAppCampaignPreview {
-  header?: string;
-  /** Lets the UI render `header` without guessing from its content (never undefined-call-on-string). */
-  headerFormat?: 'IMAGE' | 'TEXT' | 'NONE' | string;
+  header: WhatsAppCampaignPreviewHeader;
   body: string;
-  footer?: string;
-  buttons: WhatsAppTemplateButton[];
+  footer: string;
+  buttons: WhatsAppCampaignPreviewButton[];
 }
 
 export interface WhatsAppCampaignStats {

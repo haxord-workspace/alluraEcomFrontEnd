@@ -37,6 +37,18 @@ const reasonFor = (recipient: WhatsAppRecipient): string => {
   return recipient.reason || (code ? `Error ${code}` : '—');
 };
 
+/** Masks all but the country code and last 2 digits, for display only — copy still uses the real number. */
+const maskPhone = (phone: string): string => {
+  if (!phone) return '';
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length <= 6) return phone;
+  const prefixLen = phone.startsWith('+') ? 3 : 2;
+  const visiblePrefix = phone.slice(0, prefixLen);
+  const visibleSuffix = phone.slice(-2);
+  const maskedLen = Math.max(phone.length - prefixLen - 2, 4);
+  return `${visiblePrefix}${'•'.repeat(maskedLen)}${visibleSuffix}`;
+};
+
 const formatTime = (value?: string) => {
   if (!value) return '—';
   const d = new Date(value);
@@ -196,7 +208,7 @@ export const RecipientsTable: React.FC<RecipientsTableProps> = ({ campaignId, re
       ) : (
         <>
           {/* Mobile: cards */}
-          <div className="sm:hidden divide-y divide-stone-100">
+          <div className="md:hidden divide-y divide-stone-100">
             {filtered.map(r => (
               <div key={r.id} className="p-4 space-y-1">
                 <div className="flex items-center justify-between">
@@ -204,7 +216,7 @@ export const RecipientsTable: React.FC<RecipientsTableProps> = ({ campaignId, re
                   <StatusBadge status={r.status} size="sm" />
                 </div>
                 <div className="flex items-center gap-1">
-                  <p className="font-mono text-[11px] text-stone-400">{r.phone}</p>
+                  <p className="font-mono text-[11px] text-stone-400">{maskPhone(r.phone)}</p>
                   <CopyButton value={r.phone} />
                 </div>
                 <p className="text-[11px] text-stone-500">{formatTime(r.time)}</p>
@@ -214,7 +226,7 @@ export const RecipientsTable: React.FC<RecipientsTableProps> = ({ campaignId, re
           </div>
 
           {/* Desktop: table */}
-          <table className="hidden sm:table w-full text-left text-xs font-sans border-collapse">
+          <table className="hidden md:table w-full text-left text-xs font-sans border-collapse">
             <thead>
               <tr className="bg-stone-50 border-b border-stone-200 text-stone-500 uppercase tracking-wider text-[10px]">
                 <th className="p-3">Name</th>
@@ -230,7 +242,7 @@ export const RecipientsTable: React.FC<RecipientsTableProps> = ({ campaignId, re
                   <td className="p-3 text-stone-900">{r.name}</td>
                   <td className="p-3 font-mono text-stone-500">
                     <div className="flex items-center gap-1">
-                      <span>{r.phone}</span>
+                      <span>{maskPhone(r.phone)}</span>
                       <CopyButton value={r.phone} />
                     </div>
                   </td>
