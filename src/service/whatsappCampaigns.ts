@@ -373,42 +373,22 @@ export const getWhatsAppRecipients = async (
   };
 };
 
-export interface WhatsAppAudiencePreviewDebugInfo {
-  requestBody: { audience: WhatsAppAudience };
-  status?: number;
-  raw?: any;
-  isError?: boolean;
-}
-
-/**
- * POST /admin/whatsapp-marketing/audience-preview
- * `onDebug`, when given, receives the exact request body and the raw HTTP status/response
- * (success or failure) for the Super-Admin-only debug panel in AudienceSelector — it never
- * changes what is sent or how the return value is computed.
- */
+/** POST /admin/whatsapp-marketing/audience-preview */
 export const previewWhatsAppAudience = async (
-  audience: WhatsAppAudience,
-  onDebug?: (info: WhatsAppAudiencePreviewDebugInfo) => void
+  audience: WhatsAppAudience
 ): Promise<WhatsAppAudiencePreview> => {
-  const requestBody = { audience };
-  try {
-    const response = await adminApi.post('/admin/whatsapp-marketing/audience-preview', requestBody);
-    onDebug?.({ requestBody, status: response.status, raw: response.data });
-    const data = unwrap(response) || {};
-    return {
-      willReceive: Number(data.willReceive ?? 0),
-      noPhone: Number(data.noPhone ?? 0),
-      optedOutByReply: Number(data.optedOutByReply ?? 0),
-      duplicatePhone: Number(data.duplicatePhone ?? 0),
-      unsupportedCountry: data.unsupportedCountry != null ? Number(data.unsupportedCountry) : undefined,
-      matched: data.matched != null ? Number(data.matched) : undefined,
-      // notOptedIn isn't live on every dev deploy yet — missing/undefined means 0, never a crash.
-      notOptedIn: data.notOptedIn != null ? Number(data.notOptedIn) : undefined,
-    };
-  } catch (err: any) {
-    onDebug?.({ requestBody, status: err?.response?.status, raw: err?.response?.data ?? err?.message, isError: true });
-    throw err;
-  }
+  const response = await adminApi.post('/admin/whatsapp-marketing/audience-preview', { audience });
+  const data = unwrap(response) || {};
+  return {
+    willReceive: Number(data.willReceive ?? 0),
+    noPhone: Number(data.noPhone ?? 0),
+    optedOutByReply: Number(data.optedOutByReply ?? 0),
+    duplicatePhone: Number(data.duplicatePhone ?? 0),
+    unsupportedCountry: data.unsupportedCountry != null ? Number(data.unsupportedCountry) : undefined,
+    matched: data.matched != null ? Number(data.matched) : undefined,
+    // notOptedIn isn't live on every dev deploy yet — missing/undefined means 0, never a crash.
+    notOptedIn: data.notOptedIn != null ? Number(data.notOptedIn) : undefined,
+  };
 };
 
 /** POST /admin/uploads/image (folder: "whatsapp-campaigns") -> data.url, reusing the shared uploader */

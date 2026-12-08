@@ -1,5 +1,4 @@
 import React, { useRef, useState } from 'react';
-import { Upload, Loader2, Bookmark, Trash2 } from 'lucide-react';
 import { uploadWhatsAppCampaignImage, whatsappCampaignErrorMessage } from '../../../service/whatsappCampaigns';
 import { useAdmin } from '../../../context/AdminContext';
 import { readLocal, writeLocal, removeLocal } from '../../../utils/whatsappLocalStore';
@@ -8,18 +7,6 @@ import type { WhatsAppTemplate, WhatsAppButtonValue } from '../../../types/whats
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const NAME_TOKEN = '{name}';
-const QUICK_EMOJIS = ['✨', '🎉', '🛍️', '💝', '🔥', '⏰', '👗', '🎁', '💃', '🌸', '🪔', '❤️'];
-const GREETING_CHIPS = ['Dear ', 'Hi ', 'Hello '];
-const GREETING_WORD_PATTERN = /\b(hi|hello|hey|dear|namaste)\b/i;
-
-/** True when the template's own body text already greets right before {{1}} (e.g. "Hi {{1}}"). */
-const templateGreetsBeforeName = (bodyText: string): boolean => {
-  const idx = bodyText.indexOf('{{1}}');
-  if (idx === -1) return false;
-  const lineStart = bodyText.lastIndexOf('\n', idx) + 1;
-  return GREETING_WORD_PATTERN.test(bodyText.slice(lineStart, idx));
-};
-/** Keeps emoji glyphs crisp on Windows Chrome instead of rendering as a broken box. */
 const EMOJI_SAFE_FONT = 'inherit, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
 interface SnippetEntry {
@@ -29,7 +16,7 @@ interface SnippetEntry {
 
 interface TemplateFieldsProps {
   template: WhatsAppTemplate;
-  /** Changes whenever a different campaign/template is loaded, so internal "derive from saved value" state resets cleanly. */
+  /** Changes whenever a different campaign/template is loaded, so internal state resets cleanly. */
   resetKey: string;
   headerMediaUrl?: string;
   onHeaderMediaUrlChange: (url: string | undefined) => void;
@@ -43,30 +30,117 @@ interface TemplateFieldsProps {
   onCouponCodeChange: (code: string | undefined) => void;
   coupons: Coupon[];
   fieldErrors: Record<string, string>;
-  /** Storefront origin, for a dynamic URL button whose template didn't send a fixed prefix. */
   storefrontOrigin: string;
-  /** Real collections/categories for the "Link ending" dropdown — slug only, no leading "/". */
   collectionLinkOptions: { name: string; slug: string }[];
   categoryLinkOptions: { name: string; slug: string }[];
-  /** Header images used by this admin's past campaigns, newest first, no duplicates — for "Choose from previous campaigns". */
   previousHeaderImages: string[];
 }
 
-/** Strips a leading slash so the saved value never duplicates the one the dropdown already shows. */
 const stripLeadingSlash = (value: string) => value.replace(/^\/+/, '');
+const fieldError = (errors: Record<string, string>, path: string) => errors[path];
 
-/**
- * "Link ending" for a dynamic URL button: a dropdown of real collections/categories (never a
- * free-form box by default), plus "Other link" for anything else. Mirrors NameVariableControl's
- * resetKey-derived mode so a saved value that doesn't match a known slug still shows correctly.
- */
+const blockEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  if (e.key === 'Enter') e.preventDefault();
+};
+
+const lineWarning = (value: string): string | null => {
+  if (/[\n\t]/.test(value)) return 'Line breaks and tabs are not allowed.';
+  if (/ {5,}/.test(value)) return 'Avoid more than 4 extra spaces in a row.';
+  if (/^\s|\s$/.test(value)) return 'Extra spaces at the start or end will be removed.';
+  return null;
+};
+
+/** Derives a plain label from the words right around {{n}} in the template body. */
+const labelFromSurroundingWords = (bodyText: string, varNumber: number): string => {
+  const token = `{{${varNumber}}}`;
+  const idx = bodyText.indexOf(token);
+  if (idx === -1) return `Blank ${varNumber}`;
+  const before = bodyText
+    .slice(Math.max(0, idx - 36), idx)
+    .split('\n')
+    .pop()
+    ?.replace(/\{\{\d+\}\}/g, '')
+    .trim()
+    .replace(/[:\-–—.,!?]+$/, '')
+    .trim();
+  const after = bodyText
+    .slice(idx + token.length, idx + token.length + 28)
+    .split('\n')[0]
+    ?.replace(/\{\{\d+\}\}/g, '')
+    .trim()
+    .replace(/^[:\-–—.,!?]+/, '')
+    .trim();
+
+  if (before && before.length >= 2) {
+    const words = before.split(/\s+/).slice(-4).join(' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  if (after && after.length >= 2) {
+    const words = after.split(/\s+/).slice(0, 4).join(' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  return `Blank ${varNumber}`;
+};
+
+const isDateLikeLabel = (label: string): boolean => /\b(date|till|end|until|expires|valid)\b/i.test(label);
+
+const formatPickerDate = (isoDate: string): string => {
+  if (!isoDate) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return isoDate;
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+};
+
+/** Renders the read-only template body with {{1}} as a "Customer name" chip and {{2}}..{{n}} highlighted. */
+const HighlightedBody: React.FC<{ text: string; bodyValues: string[] }> = ({ text, bodyValues }) => {
+  const parts = text.split(/(\{\{\d+\}\})/g);
+  return (
+    <p
+      className="text-xs text-stone-700 font-sans whitespace-pre-line bg-stone-50 border border-stone-200 rounded-xl p-3.5 leading-relaxed"
+      style={{ fontFamily: EMOJI_SAFE_FONT }}
+    >
+      {parts.map((part, i) => {
+        const match = part.match(/^\{\{(\d+)\}\}$/);
+        if (!match) return <React.Fragment key={i}>{part}</React.Fragment>;
+        const varNum = Number(match[1]);
+        const idx = varNum - 1;
+        if (varNum === 1) {
+          return (
+            <span
+              key={i}
+              className="inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded bg-[#561C08]/15 text-[#561C08] font-semibold text-[11px]"
+            >
+              Customer name
+            </span>
+          );
+        }
+        const filled = !!bodyValues[idx]?.trim();
+        return (
+          <span
+            key={i}
+            className={
+              filled
+                ? 'bg-[#561C08]/10 text-[#561C08] font-semibold rounded px-1'
+                : 'bg-amber-200/70 text-amber-900 font-semibold rounded px-1'
+            }
+          >
+            {part}
+          </span>
+        );
+      })}
+    </p>
+  );
+};
+
 const LinkEndingControl: React.FC<{
+  id?: string;
   resetKey: string;
   value: string;
   onChange: (value: string) => void;
   options: { name: string; slug: string; group: string }[];
   fieldErrorText?: string;
-}> = ({ resetKey, value, onChange, options, fieldErrorText }) => {
+}> = ({ id, resetKey, value, onChange, options, fieldErrorText }) => {
   const isKnown = (v: string) => options.some(o => o.slug === v);
   const [mode, setMode] = useState<'list' | 'custom'>(() => (value && !isKnown(value) ? 'custom' : 'list'));
   const [customValue, setCustomValue] = useState(() => (value && !isKnown(value) ? value : ''));
@@ -81,6 +155,7 @@ const LinkEndingControl: React.FC<{
   return (
     <div>
       <select
+        id={id}
         value={mode === 'list' ? value : '__other__'}
         onChange={e => {
           if (e.target.value === '__other__') {
@@ -101,7 +176,9 @@ const LinkEndingControl: React.FC<{
           return (
             <optgroup key={group} label={group}>
               {inGroup.map(o => (
-                <option key={o.slug} value={o.slug}>{o.name}</option>
+                <option key={o.slug} value={o.slug}>
+                  {o.name}
+                </option>
               ))}
             </optgroup>
           );
@@ -117,212 +194,17 @@ const LinkEndingControl: React.FC<{
             setCustomValue(next);
             onChange(next);
           }}
+          onBlur={() => {
+            const trimmed = customValue.trim();
+            if (trimmed !== customValue) {
+              setCustomValue(trimmed);
+              onChange(trimmed);
+            }
+          }}
           onKeyDown={blockEnter}
           placeholder="Type the page path, e.g. shop/new-arrivals"
           style={{ fontSize: 16 }}
           className="w-full mt-2 min-h-[44px] p-2.5 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800"
-        />
-      )}
-      {fieldErrorText && <p className="text-[11px] text-rose-600 mt-1">{fieldErrorText}</p>}
-    </div>
-  );
-};
-
-const fieldError = (errors: Record<string, string>, path: string) => errors[path];
-
-/** Blocks Enter so a single-line value never turns into a line break the backend will reject. */
-const blockEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
-  if (e.key === 'Enter') e.preventDefault();
-};
-
-/** Non-blocking Meta single-line rules: no breaks/tabs, no 5+ consecutive spaces, no leading/trailing spaces. */
-const lineWarning = (value: string): string | null => {
-  if (/[\n\t]/.test(value)) return 'Line breaks and tabs are not allowed.';
-  if (/ {5,}/.test(value)) return 'Avoid more than 4 consecutive spaces.';
-  if (/^\s|\s$/.test(value)) return 'Leading/trailing spaces will be trimmed on blur.';
-  return null;
-};
-
-/** Inserts text at the input's current cursor position (or appends, with no selection). */
-const insertAtCursor = (input: HTMLInputElement | null, current: string, insert: string): { next: string; caret: number } => {
-  const start = input?.selectionStart ?? current.length;
-  const end = input?.selectionEnd ?? current.length;
-  const next = current.slice(0, start) + insert + current.slice(end);
-  return { next, caret: start + insert.length };
-};
-
-/** Renders text with {{n}} highlighted: accent when a value is filled, amber when still empty. */
-const HighlightedBody: React.FC<{ text: string; bodyValues: string[]; className?: string }> = ({ text, bodyValues, className }) => {
-  const parts = text.split(/(\{\{\d+\}\})/g);
-  return (
-    <p className={className} style={{ fontFamily: EMOJI_SAFE_FONT }}>
-      {parts.map((part, i) => {
-        const match = part.match(/^\{\{(\d+)\}\}$/);
-        if (!match) return <React.Fragment key={i}>{part}</React.Fragment>;
-        const idx = Number(match[1]) - 1;
-        const filled = !!bodyValues[idx]?.trim();
-        return (
-          <span
-            key={i}
-            className={filled ? 'bg-[#561C08]/10 text-[#561C08] font-semibold rounded px-0.5' : 'bg-amber-200/70 text-amber-900 font-semibold rounded px-0.5'}
-          >
-            {part}
-          </span>
-        );
-      })}
-    </p>
-  );
-};
-
-/** "+ Insert {name}" — inserts the literal token at the field's cursor position. */
-const InsertNameButton: React.FC<{ onInsert: () => void }> = ({ onInsert }) => (
-  <button
-    type="button"
-    onClick={onInsert}
-    className="text-[10px] font-sans font-semibold text-[#561C08] hover:underline min-h-[28px] px-1"
-  >
-    + Insert {NAME_TOKEN}
-  </button>
-);
-
-/**
- * The {{1}} control for templates whose first variable is the customer's name. Two modes:
- * - Name: saved value is greeting + "{name}" + suffix (default "{name}" alone).
- * - Custom text: a plain single-line input.
- * Mode, greeting and suffix are re-derived from the saved value whenever `resetKey` changes
- * (a different campaign/template loaded), not on every keystroke — so typing doesn't fight itself.
- */
-const NameVariableControl: React.FC<{
-  resetKey: string;
-  value: string;
-  onChange: (value: string) => void;
-  fieldErrorText?: string;
-  /** True when the template's body already greets right before {{1}} (e.g. "Hi {{1}}"). */
-  templateGreetsAlready: boolean;
-}> = ({ resetKey, value, onChange, fieldErrorText, templateGreetsAlready }) => {
-  const deriveFromValue = (v: string) => {
-    if (v === NAME_TOKEN || !v) return { mode: 'name' as const, greeting: '', suffix: '' };
-    if (v.includes(NAME_TOKEN)) {
-      const idx = v.indexOf(NAME_TOKEN);
-      return { mode: 'name' as const, greeting: v.slice(0, idx), suffix: v.slice(idx + NAME_TOKEN.length) };
-    }
-    return { mode: 'custom' as const, greeting: '', suffix: '' };
-  };
-
-  const [state, setState] = useState(() => deriveFromValue(value));
-  const [customText, setCustomText] = useState(() => (deriveFromValue(value).mode === 'custom' ? value : ''));
-  const lastResetKey = useRef(resetKey);
-  if (lastResetKey.current !== resetKey) {
-    lastResetKey.current = resetKey;
-    const derived = deriveFromValue(value);
-    setState(derived);
-    setCustomText(derived.mode === 'custom' ? value : '');
-  }
-
-  const emit = (next: typeof state) => {
-    setState(next);
-    onChange(next.mode === 'name' ? `${next.greeting}${NAME_TOKEN}${next.suffix}` : customText);
-  };
-
-  return (
-    <div>
-      <label className="block text-[10px] uppercase font-bold text-stone-500 mb-1">Customer name ({'{{1}}'}) *</label>
-      <div className="flex gap-2 mb-2">
-        <button
-          type="button"
-          onClick={() => emit({ ...state, mode: 'name' })}
-          className={`flex-1 min-h-[44px] px-3 py-2 text-xs font-sans font-semibold rounded-lg border ${
-            state.mode === 'name' ? 'bg-[#561C08] text-white border-[#561C08]' : 'border-stone-200 text-stone-600'
-          }`}
-        >
-          Customer's first name
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setState(s => ({ ...s, mode: 'custom' }));
-            onChange(customText);
-          }}
-          className={`flex-1 min-h-[44px] px-3 py-2 text-xs font-sans font-semibold rounded-lg border ${
-            state.mode === 'custom' ? 'bg-[#561C08] text-white border-[#561C08]' : 'border-stone-200 text-stone-600'
-          }`}
-        >
-          Custom text
-        </button>
-      </div>
-
-      {state.mode === 'name' ? (
-        <div className="space-y-2 bg-stone-50 border border-stone-200 rounded-xl p-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="inline-flex items-center px-2 py-1 bg-white border border-stone-200 rounded-lg font-mono text-xs text-stone-700">
-              {NAME_TOKEN}
-            </span>
-            <span className="text-[10px] text-allura-muted">Replaced with each customer's first name when sent.</span>
-          </div>
-          {templateGreetsAlready && !state.greeting ? (
-            <p className="text-[10px] text-allura-muted">This template already starts with a greeting, so only the name is added.</p>
-          ) : (
-            <div>
-              <label className="block text-[10px] text-stone-400 mb-1">Greeting before name</label>
-              <input
-                type="text"
-                maxLength={30}
-                value={state.greeting}
-                onChange={e => emit({ ...state, greeting: e.target.value })}
-                onKeyDown={blockEnter}
-                style={{ fontSize: 16 }}
-                className="w-full min-h-[44px] p-2 bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-stone-800"
-              />
-              {!templateGreetsAlready && (
-                <div className="flex gap-1.5 mt-1 flex-wrap">
-                  {GREETING_CHIPS.map(chip => (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => emit({ ...state, greeting: chip })}
-                      className="px-2 py-1 min-h-[28px] text-[10px] font-sans bg-white border border-stone-200 rounded-full hover:bg-stone-100"
-                    >
-                      "{chip.trim()}"
-                    </button>
-                  ))}
-                </div>
-              )}
-              {templateGreetsAlready && state.greeting && (
-                <p className="text-[11px] text-amber-700 mt-1">This will read as a double greeting. Remove the greeting.</p>
-              )}
-            </div>
-          )}
-          <div>
-            <label className="block text-[10px] text-stone-400 mb-1">Text after name</label>
-            <input
-              type="text"
-              maxLength={30}
-              value={state.suffix}
-              onChange={e => emit({ ...state, suffix: e.target.value })}
-              onKeyDown={blockEnter}
-              style={{ fontSize: 16 }}
-              className="w-full min-h-[44px] p-2 bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-stone-800"
-            />
-          </div>
-          <p className="text-[10px] text-allura-muted">
-            Saved as "{state.greeting}{NAME_TOKEN}{state.suffix}". If a customer has no saved name, the message says "there" (for example, "Hi there").
-          </p>
-        </div>
-      ) : (
-        <input
-          type="text"
-          required
-          maxLength={1000}
-          value={customText}
-          onChange={e => {
-            setCustomText(e.target.value);
-            onChange(e.target.value);
-          }}
-          onKeyDown={blockEnter}
-          style={{ fontSize: 16 }}
-          className={`w-full min-h-[44px] p-2.5 bg-stone-50 border rounded-xl focus:outline-none focus:border-stone-800 ${
-            fieldErrorText ? 'border-red-400' : 'border-stone-200'
-          }`}
         />
       )}
       {fieldErrorText && <p className="text-[11px] text-rose-600 mt-1">{fieldErrorText}</p>}
@@ -359,19 +241,10 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const bodyInputRefs = useRef<(HTMLInputElement | null)[]>([]);
-  const headerInputRef = useRef<HTMLInputElement>(null);
   const [snippets, setSnippets] = useState<SnippetEntry[]>(() => readLocal(adminId, 'snippets', []));
   const [snippetMenuFor, setSnippetMenuFor] = useState<number | null>(null);
   const [isDraggingHeaderImage, setIsDraggingHeaderImage] = useState(false);
   const [showPreviousImages, setShowPreviousImages] = useState(false);
-  const [messageViewMode, setMessageViewMode] = useState<'chat' | 'form'>('form');
-  const [chatEditingTarget, setChatEditingTarget] = useState<string | null>(null);
-  const lastChatResetKey = useRef(resetKey);
-  if (lastChatResetKey.current !== resetKey) {
-    lastChatResetKey.current = resetKey;
-    setChatEditingTarget(null);
-  }
 
   const setBodyValue = (index: number, value: string) => {
     const next = [...bodyValues];
@@ -385,32 +258,21 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
     if (trimmed !== current) setBodyValue(index, trimmed);
   };
 
-  const insertIntoBody = (index: number, text: string) => {
-    const input = bodyInputRefs.current[index] || null;
-    const { next } = insertAtCursor(input, bodyValues[index] ?? '', text);
-    setBodyValue(index, next);
-  };
-
-  const insertIntoHeader = (text: string) => {
-    const { next } = insertAtCursor(headerInputRef.current, headerText ?? '', text);
-    onHeaderTextChange(next);
-  };
-
   const saveSnippet = (index: number) => {
     const text = (bodyValues[index] ?? '').trim();
     if (!text) return;
-    const name = window.prompt('Name this snippet:', text.slice(0, 20));
-    if (!name) return;
-    const next = [...snippets.filter(s => s.name !== name), { name, text }];
+    const snippetName = window.prompt('Name this snippet:', text.slice(0, 20));
+    if (!snippetName) return;
+    const next = [...snippets.filter(s => s.name !== snippetName), { name: snippetName, text }];
     setSnippets(next);
     writeLocal(adminId, 'snippets', next);
   };
 
-  const deleteSnippet = (name: string) => {
-    const next = snippets.filter(s => s.name !== name);
+  const deleteSnippet = (snippetName: string) => {
+    const next = snippets.filter(s => s.name !== snippetName);
     setSnippets(next);
-    writeLocal(adminId, 'snippets', next);
     if (next.length === 0) removeLocal(adminId, 'snippets');
+    else writeLocal(adminId, 'snippets', next);
   };
 
   const setButtonValue = (index: number, value: string) => {
@@ -424,7 +286,7 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
     onCouponCodeChange(code || undefined);
     if (template.name === 'coupon_offer' && code) {
       const next = [...bodyValues];
-      next[2] = code; // {{3}}
+      next[2] = code;
       onBodyValuesChange(next);
     }
   };
@@ -432,7 +294,7 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
   const handleFileSelect = async (file: File) => {
     setUploadError(null);
     if (!/^image\/(jpeg|png)$/.test(file.type)) {
-      setUploadError('Meta only accepts JPG or PNG images.');
+      setUploadError('Only JPG or PNG images are accepted.');
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
@@ -454,27 +316,30 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
   const headerVariableCount = template.header?.variableCount ?? 0;
   const activeCoupons = coupons.filter(c => c.status === 'Active');
 
+  const var1Value = bodyValues[0] ?? NAME_TOKEN;
+  const hasCustomVar1 = template.body.variableCount > 0 && var1Value !== NAME_TOKEN;
+
   return (
     <div className="space-y-5">
-      {/* Header */}
+      {/* Header image */}
       {headerFormat === 'IMAGE' && (
-        <div>
+        <div id="wa-field-header-image">
           <label className="block text-[10px] uppercase font-bold text-stone-500 mb-1">Header image *</label>
           {headerMediaUrl ? (
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
               <img src={headerMediaUrl} alt="Header" className="w-20 h-20 object-cover rounded-xl border border-stone-200" />
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1.5 min-h-[44px] text-xs font-sans font-semibold border border-stone-200 rounded-lg hover:bg-stone-50"
+                  className="px-3 py-2 min-h-[44px] text-xs font-sans font-semibold border border-stone-200 rounded-lg hover:bg-stone-50"
                 >
                   Replace
                 </button>
                 <button
                   type="button"
                   onClick={() => onHeaderMediaUrlChange(undefined)}
-                  className="px-3 py-1.5 min-h-[44px] text-xs font-sans font-semibold border border-stone-200 rounded-lg text-rose-700 hover:bg-rose-50"
+                  className="px-3 py-2 min-h-[44px] text-xs font-sans font-semibold border border-stone-200 rounded-lg text-rose-700 hover:bg-rose-50"
                 >
                   Remove
                 </button>
@@ -482,7 +347,10 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
             </div>
           ) : (
             <div
-              onDragOver={e => { e.preventDefault(); setIsDraggingHeaderImage(true); }}
+              onDragOver={e => {
+                e.preventDefault();
+                setIsDraggingHeaderImage(true);
+              }}
               onDragLeave={() => setIsDraggingHeaderImage(false)}
               onDrop={e => {
                 e.preventDefault();
@@ -495,27 +363,23 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadProgress !== null}
-                className={`w-full min-h-[44px] flex items-center justify-center gap-2 p-3 border-2 border-dashed rounded-xl text-xs font-sans disabled:opacity-60 ${
-                  isDraggingHeaderImage ? 'border-[#561C08] bg-[#561C08]/5 text-[#561C08]' : 'border-stone-300 text-stone-500 hover:border-stone-400 hover:text-stone-700'
+                className={`w-full min-h-[44px] flex items-center justify-center p-3 border-2 border-dashed rounded-xl text-xs font-sans disabled:opacity-60 ${
+                  isDraggingHeaderImage
+                    ? 'border-[#561C08] bg-[#561C08]/5 text-[#561C08]'
+                    : 'border-stone-300 text-stone-600 hover:border-stone-400 hover:text-stone-800'
                 }`}
               >
-                {uploadProgress !== null ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" />
-                    <span>Uploading… {uploadProgress}%</span>
-                  </>
-                ) : (
-                  <>
-                    <Upload size={14} />
-                    <span>{isDraggingHeaderImage ? 'Drop image to upload' : 'Upload or drag in an image (JPG/PNG, up to 5 MB)'}</span>
-                  </>
-                )}
+                {uploadProgress !== null
+                  ? `Uploading… ${uploadProgress}%`
+                  : isDraggingHeaderImage
+                    ? 'Drop image to upload'
+                    : 'Upload or drag in an image (JPG/PNG, up to 5 MB)'}
               </button>
               {previousHeaderImages.length > 0 && uploadProgress === null && (
                 <button
                   type="button"
                   onClick={() => setShowPreviousImages(o => !o)}
-                  className="mt-1.5 text-[11px] font-sans font-semibold text-[#561C08] hover:underline"
+                  className="mt-1.5 min-h-[36px] text-xs font-sans font-semibold text-[#561C08] hover:underline"
                 >
                   {showPreviousImages ? 'Hide previous campaign images' : 'Choose from previous campaigns'}
                 </button>
@@ -526,7 +390,10 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
                     <button
                       key={url}
                       type="button"
-                      onClick={() => { onHeaderMediaUrlChange(url); setShowPreviousImages(false); }}
+                      onClick={() => {
+                        onHeaderMediaUrlChange(url);
+                        setShowPreviousImages(false);
+                      }}
                       className="shrink-0 w-16 h-16 rounded-lg overflow-hidden border border-stone-200 hover:border-stone-400"
                     >
                       <img src={url} alt="Previous header" className="w-full h-full object-cover" />
@@ -547,256 +414,99 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
               e.target.value = '';
             }}
           />
-          <p className="text-[10px] text-allura-muted mt-1">1200×628 recommended.</p>
+          <p className="text-[11px] text-allura-muted mt-1">1200×628 recommended.</p>
           {(uploadError || fieldError(fieldErrors, 'headerMediaUrl')) && (
             <p className="text-[11px] text-rose-600 mt-1">{uploadError || fieldError(fieldErrors, 'headerMediaUrl')}</p>
           )}
         </div>
       )}
 
-      <div className="flex items-center justify-between -mb-1">
-        <p className="text-[10px] uppercase font-bold text-stone-500">Write your message</p>
-        <div className="flex items-center gap-0.5 bg-stone-100 rounded-lg p-0.5">
-          <button
-            type="button"
-            onClick={() => setMessageViewMode('chat')}
-            className={`px-2.5 py-1.5 min-h-[32px] rounded-md text-[11px] font-sans font-semibold transition-colors ${
-              messageViewMode === 'chat' ? 'bg-white text-stone-800 shadow-xs' : 'text-stone-500 hover:text-stone-700'
-            }`}
-          >
-            Message view
-          </button>
-          <button
-            type="button"
-            onClick={() => setMessageViewMode('form')}
-            className={`px-2.5 py-1.5 min-h-[32px] rounded-md text-[11px] font-sans font-semibold transition-colors ${
-              messageViewMode === 'form' ? 'bg-white text-stone-800 shadow-xs' : 'text-stone-500 hover:text-stone-700'
-            }`}
-          >
-            Simple form view
-          </button>
-        </div>
-      </div>
-
-      {messageViewMode === 'chat' ? (
-        <div className="bg-[#E5DDD5] rounded-2xl p-3">
-          <div className="bg-white rounded-xl rounded-tl-sm shadow-sm p-3 space-y-1.5">
-            {headerFormat === 'TEXT' && headerVariableCount > 0 && (
-              chatEditingTarget === 'header' ? (
-                <input
-                  ref={headerInputRef}
-                  type="text"
-                  autoFocus
-                  maxLength={60}
-                  value={headerText || ''}
-                  onChange={e => onHeaderTextChange(e.target.value)}
-                  onKeyDown={blockEnter}
-                  onBlur={() => setChatEditingTarget(null)}
-                  style={{ fontSize: 16 }}
-                  className="w-full text-sm font-bold text-stone-900 border border-stone-300 rounded px-1.5 py-1 focus:outline-none"
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setChatEditingTarget('header')}
-                  className={`block w-full text-left text-sm font-bold rounded px-0.5 ${
-                    (headerText || '').trim() ? 'text-stone-900' : 'bg-amber-200/70 text-amber-900'
-                  }`}
-                  style={{ fontFamily: EMOJI_SAFE_FONT }}
-                >
-                  {headerText || 'Tap to add header text'}
-                </button>
-              )
-            )}
-            {headerFormat === 'TEXT' && headerVariableCount > 0 && fieldError(fieldErrors, 'headerText') && (
-              <p className="text-[11px] text-rose-600">{fieldError(fieldErrors, 'headerText')}</p>
-            )}
-
-            <p className="whitespace-pre-line leading-snug text-sm text-stone-800" style={{ fontFamily: EMOJI_SAFE_FONT }}>
-              {template.body.text.split(/(\{\{\d+\}\})/g).map((part, i) => {
-                const match = part.match(/^\{\{(\d+)\}\}$/);
-                if (!match) return <React.Fragment key={i}>{part}</React.Fragment>;
-                const idx = Number(match[1]) - 1;
-                const target = `body-${idx}`;
-                const value = bodyValues[idx] ?? (idx === 0 ? NAME_TOKEN : '');
-                if (chatEditingTarget === target) {
-                  return (
-                    <input
-                      key={i}
-                      autoFocus
-                      type="text"
-                      maxLength={1000}
-                      value={value}
-                      onChange={e => setBodyValue(idx, e.target.value)}
-                      onBlur={() => { trimOnBlur(idx); setChatEditingTarget(null); }}
-                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
-                      style={{ fontSize: 16, fontFamily: EMOJI_SAFE_FONT }}
-                      className="inline-block w-40 max-w-full text-sm border border-stone-300 rounded px-1 py-0.5 focus:outline-none"
-                    />
-                  );
-                }
-                const filled = !!value.trim();
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setChatEditingTarget(target)}
-                    className={`rounded px-0.5 font-semibold ${filled ? 'bg-[#561C08]/10 text-[#561C08]' : 'bg-amber-200/70 text-amber-900'}`}
-                  >
-                    {filled ? value : part}
-                  </button>
-                );
-              })}
-            </p>
-            {chatEditingTarget?.startsWith('body-') && (() => {
-              const idx = Number(chatEditingTarget.slice(5));
-              return fieldError(fieldErrors, `bodyValues.${idx}`) ? (
-                <p className="text-[11px] text-rose-600">{fieldError(fieldErrors, `bodyValues.${idx}`)}</p>
-              ) : null;
-            })()}
-            {template.footer && <p className="text-[11px] text-stone-400" style={{ fontFamily: EMOJI_SAFE_FONT }}>{template.footer}</p>}
-          </div>
-
-          {!!template.buttons?.length && (
-            <div className="mt-1.5 bg-white rounded-xl shadow-sm divide-y divide-stone-100 overflow-hidden">
-              {template.buttons.map(button => {
-                const target = `button-${button.index}`;
-                const isEditing = chatEditingTarget === target;
-                if (button.type === 'URL' && button.dynamic) {
-                  return (
-                    <div key={button.index}>
-                      <button
-                        type="button"
-                        onClick={() => setChatEditingTarget(isEditing ? null : target)}
-                        className="w-full px-3 py-2 text-center text-[13px] font-medium text-blue-500 flex items-center justify-center gap-1.5"
-                      >
-                        {button.text || 'Visit website'}
-                        {getButtonValue(button.index) ? (
-                          <span className="text-[10px] text-stone-400 font-normal truncate max-w-[40%]">({getButtonValue(button.index)})</span>
-                        ) : (
-                          <span className="text-[10px] text-amber-600 font-normal">needs a link</span>
-                        )}
-                      </button>
-                      {isEditing && (
-                        <div className="px-3 pb-2.5">
-                          <label className="block text-[10px] text-stone-400 mb-1">
-                            Link ending ({button.urlPrefix || `${storefrontOrigin}/`}…)
-                          </label>
-                          <LinkEndingControl
-                            resetKey={`${resetKey}-link-${button.index}`}
-                            value={getButtonValue(button.index)}
-                            onChange={v => setButtonValue(button.index, v)}
-                            options={linkOptions}
-                            fieldErrorText={fieldError(fieldErrors, `buttonValues.${button.index}`)}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  );
-                }
-                if (button.type === 'COPY_CODE') {
-                  return (
-                    <div key={button.index}>
-                      <button
-                        type="button"
-                        onClick={() => setChatEditingTarget(isEditing ? null : target)}
-                        className="w-full px-3 py-2 text-center text-[13px] font-medium text-blue-500 flex items-center justify-center gap-1.5"
-                      >
-                        {couponCode ? `Copy code: ${couponCode}` : (button.text || 'Copy code')}
-                        {!couponCode && <span className="text-[10px] text-amber-600 font-normal">needs a coupon</span>}
-                      </button>
-                      {isEditing && (
-                        <div className="px-3 pb-2.5">
-                          <select
-                            value={couponCode || ''}
-                            onChange={e => handleCouponChange(e.target.value)}
-                            style={{ fontSize: 16 }}
-                            className="w-full min-h-[40px] p-2 bg-stone-50 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-800"
-                          >
-                            <option value="">{activeCoupons.length ? 'Select a coupon…' : 'No active coupons'}</option>
-                            {activeCoupons.map(c => (
-                              <option key={c.id} value={c.code}>{c.code}</option>
-                            ))}
-                          </select>
-                          {fieldError(fieldErrors, 'couponCode') && (
-                            <p className="text-[11px] text-rose-600 mt-1">{fieldError(fieldErrors, 'couponCode')}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                }
-                return (
-                  <div key={button.index} className="px-3 py-2 text-center text-[13px] font-medium text-blue-500">
-                    {button.text || 'Quick reply'}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          <p className="text-[10px] text-stone-500 mt-2 px-0.5">Tap any highlighted text or button to edit it.</p>
-        </div>
-      ) : (
-      <>
+      {/* Dynamic text header */}
       {headerFormat === 'TEXT' && headerVariableCount > 0 && (
         <div>
-          <div className="flex items-center justify-between mb-1">
-            <label className="block text-[10px] uppercase font-bold text-stone-500">Header value *</label>
-            <InsertNameButton onInsert={() => insertIntoHeader(NAME_TOKEN)} />
-          </div>
+          <label htmlFor="wa-field-header-text" className="block text-[10px] uppercase font-bold text-stone-500 mb-1">
+            Header text *
+          </label>
           <input
-            ref={headerInputRef}
+            id="wa-field-header-text"
             type="text"
             maxLength={60}
             value={headerText || ''}
             onChange={e => onHeaderTextChange(e.target.value)}
+            onBlur={() => {
+              const trimmed = (headerText || '').trim();
+              if (trimmed !== (headerText || '')) onHeaderTextChange(trimmed);
+            }}
             onKeyDown={blockEnter}
             style={{ fontSize: 16 }}
             className="w-full min-h-[44px] p-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800"
           />
-          <p className="text-[10px] text-allura-muted mt-1">{(headerText || '').length}/60</p>
+          <p className="text-[11px] text-allura-muted mt-1">{(headerText || '').length}/60 characters</p>
           {fieldError(fieldErrors, 'headerText') && (
             <p className="text-[11px] text-rose-600 mt-1">{fieldError(fieldErrors, 'headerText')}</p>
           )}
         </div>
       )}
 
-      {/* Body */}
-      <div className="space-y-3">
+      {/* Read-only message body reference */}
+      <div className="space-y-2.5">
         <div>
-          <label className="block text-[10px] uppercase font-bold text-stone-500 mb-1">Message body</label>
-          <p className="text-[10px] text-allura-muted mb-1.5">
-            The message text is approved by Meta and can't be edited. You can change the highlighted values below.
+          <p className="text-[10px] uppercase font-bold text-stone-500 mb-1">Approved message</p>
+          <p className="text-[11px] text-allura-muted mb-2">
+            Each customer&apos;s own first name is added automatically. If a customer has no name, it says &lsquo;there&rsquo;.
           </p>
-          <HighlightedBody
-            text={template.body.text}
-            bodyValues={bodyValues}
-            className="text-xs text-stone-600 font-sans whitespace-pre-line bg-stone-50 border border-stone-200 rounded-xl p-3"
-          />
+          <HighlightedBody text={template.body.text} bodyValues={bodyValues} />
         </div>
+
+        {/* If an older draft has custom text in {{1}}, show it read-only with a one-tap reset */}
+        {hasCustomVar1 && (
+          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase font-bold text-amber-900">Saved text for customer name</p>
+              <p className="text-xs text-amber-950 font-sans break-words">{var1Value}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBodyValue(0, NAME_TOKEN)}
+              className="px-3 py-1.5 min-h-[36px] text-xs font-sans font-semibold bg-white border border-amber-300 rounded-lg text-amber-900 hover:bg-amber-100"
+            >
+              Remove custom text
+            </button>
+          </div>
+        )}
+
+        {/* Variables 2..n */}
         {Array.from({ length: template.body.variableCount }).map((_, i) => {
-          if (i === 0) {
-            return (
-              <NameVariableControl
-                key={i}
-                resetKey={`${resetKey}-0`}
-                value={bodyValues[0] ?? NAME_TOKEN}
-                onChange={v => setBodyValue(0, v)}
-                fieldErrorText={fieldError(fieldErrors, 'bodyValues.0')}
-                templateGreetsAlready={templateGreetsBeforeName(template.body.text)}
-              />
-            );
-          }
+          if (i === 0) return null; // {{1}} is automatic {name}
           const value = bodyValues[i] ?? '';
           const warning = lineWarning(value);
+          const label = labelFromSurroundingWords(template.body.text, i + 1);
+          const showDateHelper = isDateLikeLabel(label);
+
           return (
-            <div key={i}>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-[10px] uppercase font-bold text-stone-500">{`{{${i + 1}}}`} *</label>
-                <InsertNameButton onInsert={() => insertIntoBody(i, NAME_TOKEN)} />
+            <div key={i} className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor={`wa-field-body-${i}`} className="block text-xs font-sans font-semibold text-stone-700">
+                  {label} <span className="text-stone-400 font-normal">({`{{${i + 1}}}`})</span> *
+                </label>
+                {showDateHelper && (
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-sans text-[#561C08]">
+                    <span>Pick date:</span>
+                    <input
+                      type="date"
+                      aria-label={`Pick date for ${label}`}
+                      onChange={e => {
+                        if (e.target.value) setBodyValue(i, formatPickerDate(e.target.value));
+                      }}
+                      style={{ fontSize: 16 }}
+                      className="px-2 py-1 min-h-[36px] border border-stone-200 rounded-lg bg-white text-xs"
+                    />
+                  </label>
+                )}
               </div>
+
               <input
-                ref={el => { bodyInputRefs.current[i] = el; }}
+                id={`wa-field-body-${i}`}
                 type="text"
                 required
                 maxLength={1000}
@@ -804,77 +514,69 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
                 onChange={e => setBodyValue(i, e.target.value)}
                 onBlur={() => trimOnBlur(i)}
                 onKeyDown={blockEnter}
-                style={{ fontSize: 16 }}
+                style={{ fontSize: 16, fontFamily: EMOJI_SAFE_FONT }}
                 className={`w-full min-h-[44px] p-2.5 bg-stone-50 border rounded-xl focus:outline-none focus:border-stone-800 ${
                   fieldError(fieldErrors, `bodyValues.${i}`) ? 'border-red-400' : 'border-stone-200'
                 }`}
               />
-              <div className="flex items-center justify-between mt-1">
-                <span className="text-[10px] text-allura-muted">{value.length}/1000</span>
-                {warning && <span className="text-[10px] text-amber-700">{warning}</span>}
-              </div>
 
-              <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
-                {QUICK_EMOJIS.map(e => (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-allura-muted">{value.length}/1000 characters</span>
+                <div className="flex items-center gap-2">
                   <button
-                    key={e}
                     type="button"
-                    onClick={() => insertIntoBody(i, e)}
-                    aria-label={`Insert ${e}`}
-                    className="w-9 h-9 flex items-center justify-center text-base bg-stone-50 border border-stone-200 rounded-lg hover:bg-stone-100"
-                    style={{ fontFamily: EMOJI_SAFE_FONT }}
+                    onClick={() => saveSnippet(i)}
+                    disabled={!value.trim()}
+                    className="px-2.5 py-1 min-h-[32px] text-[11px] font-sans font-semibold border border-stone-200 rounded-lg text-stone-600 hover:bg-stone-50 disabled:opacity-40"
                   >
-                    {e}
+                    Save snippet
                   </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => saveSnippet(i)}
-                  title="Save as snippet"
-                  aria-label="Save as snippet"
-                  className="w-9 h-9 flex items-center justify-center bg-stone-50 border border-stone-200 rounded-lg hover:bg-stone-100 text-stone-500"
-                >
-                  <Bookmark size={14} />
-                </button>
-                {snippets.length > 0 && (
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setSnippetMenuFor(snippetMenuFor === i ? null : i)}
-                      className="h-9 px-2.5 flex items-center text-[11px] font-sans font-semibold bg-stone-50 border border-stone-200 rounded-lg hover:bg-stone-100 text-stone-600"
-                    >
-                      Snippets
-                    </button>
-                    {snippetMenuFor === i && (
-                      <div className="absolute z-10 mt-1 left-0 bg-white border border-stone-200 rounded-xl shadow-lg py-1 w-56 max-h-56 overflow-y-auto">
-                        {snippets.map(s => (
-                          <div key={s.name} className="flex items-center justify-between px-3 py-2 hover:bg-stone-50 text-xs font-sans">
-                            <button
-                              type="button"
-                              onClick={() => { setBodyValue(i, s.text); setSnippetMenuFor(null); }}
-                              className="flex-1 text-left truncate"
-                              title={s.text}
+                  {snippets.length > 0 && (
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setSnippetMenuFor(snippetMenuFor === i ? null : i)}
+                        className="px-2.5 py-1 min-h-[32px] text-[11px] font-sans font-semibold border border-stone-200 rounded-lg text-stone-600 hover:bg-stone-50"
+                      >
+                        Snippets ({snippets.length})
+                      </button>
+                      {snippetMenuFor === i && (
+                        <div className="absolute right-0 z-10 mt-1 bg-white border border-stone-200 rounded-xl shadow-lg py-1 w-56 max-h-56 overflow-y-auto">
+                          {snippets.map(s => (
+                            <div
+                              key={s.name}
+                              className="flex items-center justify-between px-3 py-2 hover:bg-stone-50 text-xs font-sans"
                             >
-                              {s.name}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => deleteSnippet(s.name)}
-                              aria-label={`Delete snippet ${s.name}`}
-                              className="text-rose-500 hover:text-rose-700 ml-2"
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBodyValue(i, s.text);
+                                  setSnippetMenuFor(null);
+                                }}
+                                className="flex-1 text-left truncate"
+                                title={s.text}
+                              >
+                                {s.name}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteSnippet(s.name)}
+                                className="text-rose-600 hover:underline ml-2 text-[11px]"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
 
+              {warning && <p className="text-[11px] text-amber-700">{warning}</p>}
               {fieldError(fieldErrors, `bodyValues.${i}`) && (
-                <p className="text-[11px] text-rose-600 mt-1">{fieldError(fieldErrors, `bodyValues.${i}`)}</p>
+                <p className="text-[11px] text-rose-600">{fieldError(fieldErrors, `bodyValues.${i}`)}</p>
               )}
             </div>
           );
@@ -884,33 +586,40 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
       {/* Buttons */}
       {!!template.buttons?.length && (
         <div className="space-y-3">
-          <label className="block text-[10px] uppercase font-bold text-stone-500">Buttons</label>
+          <p className="text-[10px] uppercase font-bold text-stone-500">Buttons</p>
           {template.buttons.map(button => {
             if (button.type === 'URL' && button.dynamic) {
               const prefix = button.urlPrefix || `${storefrontOrigin}/`;
               return (
                 <div key={button.index}>
-                  <p className="text-[11px] font-sans font-semibold text-stone-700 mb-1">{button.text || 'Visit website'}</p>
-                  <label className="block text-[10px] text-stone-400 mb-1">Link ending ({prefix}…)</label>
+                  <p className="text-xs font-sans font-semibold text-stone-700 mb-1">
+                    {button.text || 'Visit website'}
+                  </p>
+                  <label htmlFor={`wa-field-button-${button.index}`} className="block text-[11px] text-stone-500 mb-1">
+                    Link ending ({prefix}…)
+                  </label>
                   <LinkEndingControl
+                    id={`wa-field-button-${button.index}`}
                     resetKey={`${resetKey}-link-${button.index}`}
                     value={getButtonValue(button.index)}
                     onChange={v => setButtonValue(button.index, v)}
                     options={linkOptions}
                     fieldErrorText={fieldError(fieldErrors, `buttonValues.${button.index}`)}
                   />
-                  {getButtonValue(button.index).includes(NAME_TOKEN) && (
-                    <p className="text-[11px] text-amber-700 mt-1">{NAME_TOKEN} is not replaced in links or coupon codes.</p>
-                  )}
                 </div>
               );
             }
             if (button.type === 'COPY_CODE') {
               return (
                 <div key={button.index}>
-                  <p className="text-[11px] font-sans font-semibold text-stone-700 mb-1">{button.text || 'Copy code'}</p>
-                  <label className="block text-[10px] text-stone-400 mb-1">Coupon code</label>
+                  <p className="text-xs font-sans font-semibold text-stone-700 mb-1">
+                    {button.text || 'Copy code'}
+                  </p>
+                  <label htmlFor="wa-field-coupon" className="block text-[11px] text-stone-500 mb-1">
+                    Coupon code
+                  </label>
                   <select
+                    id="wa-field-coupon"
                     value={couponCode || ''}
                     onChange={e => handleCouponChange(e.target.value)}
                     style={{ fontSize: 16 }}
@@ -921,12 +630,17 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
                     <option value="">{activeCoupons.length ? 'Select a coupon…' : 'No active coupons'}</option>
                     {activeCoupons.map(c => (
                       <option key={c.id} value={c.code}>
-                        {c.code}{c.discountType && c.discountValue ? ` — ${c.discountType === 'Percentage' ? `${c.discountValue}% off` : `₹${c.discountValue} off`}` : ''}
+                        {c.code}
+                        {c.discountType && c.discountValue
+                          ? ` — ${c.discountType === 'Percentage' ? `${c.discountValue}% off` : `₹${c.discountValue} off`}`
+                          : ''}
                       </option>
                     ))}
                   </select>
                   {activeCoupons.length === 0 && (
-                    <p className="text-[10px] text-amber-700 mt-1">No active coupons right now. Create the coupon in Admin → Coupons first.</p>
+                    <p className="text-[11px] text-amber-700 mt-1">
+                      No active coupons right now. Create the coupon in Admin → Coupons first.
+                    </p>
                   )}
                   {fieldError(fieldErrors, 'couponCode') && (
                     <p className="text-[11px] text-rose-600 mt-1">{fieldError(fieldErrors, 'couponCode')}</p>
@@ -934,16 +648,13 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
                 </div>
               );
             }
-            // QUICK_REPLY — preview only, nothing to fill
             return (
-              <p key={button.index} className="text-[11px] text-stone-400 font-sans">
+              <p key={button.index} className="text-xs text-stone-500 font-sans">
                 Button: {button.text || 'Quick reply'} (no input needed)
               </p>
             );
           })}
         </div>
-      )}
-      </>
       )}
     </div>
   );
