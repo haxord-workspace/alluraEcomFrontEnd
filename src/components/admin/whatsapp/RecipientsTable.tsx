@@ -11,18 +11,20 @@ interface RecipientsTableProps {
   refreshKey?: number;
 }
 
-const TABS: { key: 'All' | 'DELIVERED' | 'READ' | 'FAILED'; label: string }[] = [
+const TABS: { key: 'All' | 'DELIVERED' | 'READ' | 'FAILED' | 'SKIPPED' | 'CANCELLED'; label: string }[] = [
   { key: 'All', label: 'All' },
   { key: 'DELIVERED', label: 'Delivered' },
   { key: 'READ', label: 'Read' },
   { key: 'FAILED', label: 'Failed' },
+  { key: 'SKIPPED', label: 'Skipped' },
+  { key: 'CANCELLED', label: 'Cancelled' },
 ];
 
 const PAGE_SIZE = 50;
 
 /** Known Meta error codes mapped to a friendly, non-alarming explanation. */
 const ERROR_CODE_MESSAGES: Record<string, string> = {
-  '131049': 'Meta limited offers to this customer (too many recent marketing messages). This is normal and is not retried.',
+  '131049': 'Meta held this back (too many offers recently).',
   '131026': "This customer's number can't receive WhatsApp messages right now.",
   '131047': 'More than 24 hours passed since this customer last replied, so a template message was required (already sent as one).',
   '132000': "This template wasn't approved for this customer's language.",

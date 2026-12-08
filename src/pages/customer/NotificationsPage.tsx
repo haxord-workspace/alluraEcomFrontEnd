@@ -24,6 +24,16 @@ import { useConfirm } from '../../context/ConfirmContext';
 import { formatCustomerNotificationView } from '../../utils/userFacingText';
 import { getPushCapabilityStatus, isIOSDevice, isInstalledPWA, type PushCapabilityStatus } from '../../utils/pushPlatform';
 
+/** Renders an ISO timestamp as "7 Dec 2026, 6:06 PM" in the viewer's local time. Some entries are
+ * still client-generated placeholder text (e.g. "Just now") rather than an ISO string — shown as-is. */
+const formatNotificationTimestamp = (value: string): string => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const datePart = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const timePart = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+  return `${datePart}, ${timePart}`;
+};
+
 export const NotificationsPage: React.FC = () => {
   const {
     notifications,
@@ -351,7 +361,7 @@ export const NotificationsPage: React.FC = () => {
                     </p>
                     <div className="flex items-center gap-3 pt-1">
                       <span className="text-[10px] font-sans text-allura-muted/70">
-                        {notif.timestamp}
+                        {formatNotificationTimestamp(notif.timestamp)}
                       </span>
                       {targetUrl && (
                         <Link

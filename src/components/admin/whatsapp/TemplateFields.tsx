@@ -10,6 +10,15 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const NAME_TOKEN = '{name}';
 const QUICK_EMOJIS = ['✨', '🎉', '🛍️', '💝', '🔥', '⏰', '👗', '🎁', '💃', '🌸', '🪔', '❤️'];
 const GREETING_CHIPS = ['Dear ', 'Hi ', 'Hello '];
+const GREETING_WORD_PATTERN = /\b(hi|hello|hey|dear|namaste)\b/i;
+
+/** True when the template's own body text already greets right before {{1}} (e.g. "Hi {{1}}"). */
+const templateGreetsBeforeName = (bodyText: string): boolean => {
+  const idx = bodyText.indexOf('{{1}}');
+  if (idx === -1) return false;
+  const lineStart = bodyText.lastIndexOf('\n', idx) + 1;
+  return GREETING_WORD_PATTERN.test(bodyText.slice(lineStart, idx));
+};
 /** Keeps emoji glyphs crisp on Windows Chrome instead of rendering as a broken box. */
 const EMOJI_SAFE_FONT = 'inherit, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
@@ -107,7 +116,9 @@ const NameVariableControl: React.FC<{
   value: string;
   onChange: (value: string) => void;
   fieldErrorText?: string;
-}> = ({ resetKey, value, onChange, fieldErrorText }) => {
+  /** True when the template's body already greets right before {{1}} (e.g. "Hi {{1}}"). */
+  templateGreetsAlready: boolean;
+}> = ({ resetKey, value, onChange, fieldErrorText, templateGreetsAlready }) => {
   const deriveFromValue = (v: string) => {
     if (v === NAME_TOKEN || !v) return { mode: 'name' as const, greeting: '', suffix: '' };
     if (v.includes(NAME_TOKEN)) {
@@ -167,7 +178,9 @@ const NameVariableControl: React.FC<{
             </span>
             <span className="text-[10px] text-allura-muted">Replaced with each customer's first name when sent.</span>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          {templateGreetsAlready && !state.greeting ? (
+            <p className="text-[10px] text-allura-muted">This template already starts with a greeting, so only the name is added.</p>
+          ) : (
             <div>
               <label className="block text-[10px] text-stone-400 mb-1">Greeting before name</label>
               <input
@@ -179,34 +192,39 @@ const NameVariableControl: React.FC<{
                 style={{ fontSize: 16 }}
                 className="w-full min-h-[44px] p-2 bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-stone-800"
               />
-              <div className="flex gap-1.5 mt-1 flex-wrap">
-                {GREETING_CHIPS.map(chip => (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => emit({ ...state, greeting: chip })}
-                    className="px-2 py-1 min-h-[28px] text-[10px] font-sans bg-white border border-stone-200 rounded-full hover:bg-stone-100"
-                  >
-                    "{chip.trim()}"
-                  </button>
-                ))}
-              </div>
+              {!templateGreetsAlready && (
+                <div className="flex gap-1.5 mt-1 flex-wrap">
+                  {GREETING_CHIPS.map(chip => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => emit({ ...state, greeting: chip })}
+                      className="px-2 py-1 min-h-[28px] text-[10px] font-sans bg-white border border-stone-200 rounded-full hover:bg-stone-100"
+                    >
+                      "{chip.trim()}"
+                    </button>
+                  ))}
+                </div>
+              )}
+              {templateGreetsAlready && state.greeting && (
+                <p className="text-[11px] text-amber-700 mt-1">This will read as a double greeting. Remove the greeting.</p>
+              )}
             </div>
-            <div>
-              <label className="block text-[10px] text-stone-400 mb-1">Text after name</label>
-              <input
-                type="text"
-                maxLength={30}
-                value={state.suffix}
-                onChange={e => emit({ ...state, suffix: e.target.value })}
-                onKeyDown={blockEnter}
-                style={{ fontSize: 16 }}
-                className="w-full min-h-[44px] p-2 bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-stone-800"
-              />
-            </div>
+          )}
+          <div>
+            <label className="block text-[10px] text-stone-400 mb-1">Text after name</label>
+            <input
+              type="text"
+              maxLength={30}
+              value={state.suffix}
+              onChange={e => emit({ ...state, suffix: e.target.value })}
+              onKeyDown={blockEnter}
+              style={{ fontSize: 16 }}
+              className="w-full min-h-[44px] p-2 bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-stone-800"
+            />
           </div>
           <p className="text-[10px] text-allura-muted">
-            Saved as "{state.greeting}{NAME_TOKEN}{state.suffix}". If a customer has no saved name, ask the developer what the message will say.
+            Saved as "{state.greeting}{NAME_TOKEN}{state.suffix}". If a customer has no saved name, the message says "there" (for example, "Hi there").
           </p>
         </div>
       ) : (
@@ -303,6 +321,13 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
     onButtonValuesChange([...existing, { index, value }]);
   };
 
+  /** Strips a leading "/" and surrounding spaces — the saved value is the link ending only. */
+  const stripButtonValue = (index: number) => {
+    const current = getButtonValue(index);
+    const cleaned = current.trim().replace(/^\/+/, '');
+    if (cleaned !== current) setButtonValue(index, cleaned);
+  };
+
   const getButtonValue = (index: number) => buttonValues.find(v => v.index === index)?.value ?? '';
 
   const handleCouponChange = (code: string) => {
@@ -317,7 +342,7 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
   const handleFileSelect = async (file: File) => {
     setUploadError(null);
     if (!/^image\/(jpeg|png)$/.test(file.type)) {
-      setUploadError('Only JPG or PNG images are accepted.');
+      setUploadError('Meta only accepts JPG or PNG images.');
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
@@ -448,6 +473,7 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
                 value={bodyValues[0] ?? NAME_TOKEN}
                 onChange={v => setBodyValue(0, v)}
                 fieldErrorText={fieldError(fieldErrors, 'bodyValues.0')}
+                templateGreetsAlready={templateGreetsBeforeName(template.body.text)}
               />
             );
           }
@@ -564,11 +590,15 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
                       type="text"
                       value={getButtonValue(button.index)}
                       onChange={e => setButtonValue(button.index, e.target.value)}
+                      onBlur={() => stripButtonValue(button.index)}
                       onKeyDown={blockEnter}
                       style={{ fontSize: 16 }}
                       className="flex-1 min-w-0 min-h-[44px] p-2.5 bg-white focus:outline-none"
                     />
                   </div>
+                  {getButtonValue(button.index).includes(NAME_TOKEN) && (
+                    <p className="text-[11px] text-amber-700 mt-1">{NAME_TOKEN} is not replaced in links or coupon codes.</p>
+                  )}
                   {fieldError(fieldErrors, `buttonValues.${button.index}`) && (
                     <p className="text-[11px] text-rose-600 mt-1">{fieldError(fieldErrors, `buttonValues.${button.index}`)}</p>
                   )}
@@ -596,7 +626,7 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
                     ))}
                   </select>
                   {activeCoupons.length === 0 && (
-                    <p className="text-[10px] text-amber-700 mt-1">No active coupons right now — create one in Coupons Builder first.</p>
+                    <p className="text-[10px] text-amber-700 mt-1">No active coupons right now. Create the coupon in Admin → Coupons first.</p>
                   )}
                   {fieldError(fieldErrors, 'couponCode') && (
                     <p className="text-[11px] text-rose-600 mt-1">{fieldError(fieldErrors, 'couponCode')}</p>

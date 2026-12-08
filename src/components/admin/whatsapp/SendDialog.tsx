@@ -3,7 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { Modal } from '../../common/Modal';
 import {
   sendWhatsAppCampaign,
-  whatsappCampaignErrorMessage,
+  whatsappCampaignDisplayMessage,
   whatsappCampaignErrorCode,
 } from '../../../service/whatsappCampaigns';
 import type { WhatsAppCampaign } from '../../../types/whatsappCampaign';
@@ -132,17 +132,11 @@ export const SendDialog: React.FC<SendDialogProps> = ({ open, onClose, campaign,
       onClose();
     } catch (err) {
       const code = whatsappCampaignErrorCode(err);
-      if (code === 'EMPTY_AUDIENCE') {
-        setError('No customers can receive this yet.');
-      } else if (code === 'TEMPLATE_NOT_APPROVED') {
-        setError('Waiting for Meta approval.');
-      } else if (code === 'CAMPAIGN_ALREADY_LAUNCHED') {
-        setError('This campaign was already launched. Refreshing…');
+      if (code === 'CAMPAIGN_ALREADY_LAUNCHED') {
+        setError("This campaign's status changed. Refreshing…");
         setTimeout(() => window.location.reload(), 1200);
-      } else if (code === 'WHATSAPP_MARKETING_DISABLED' || code === 'WHATSAPP_NOT_CONFIGURED') {
-        setError('Campaigns are turned off on the server.');
       } else {
-        setError(whatsappCampaignErrorMessage(err, 'Could not send this campaign.'));
+        setError(whatsappCampaignDisplayMessage(err, 'Could not send this campaign.'));
       }
     } finally {
       setIsSending(false);
