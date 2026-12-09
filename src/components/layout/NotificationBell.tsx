@@ -1,13 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell } from 'lucide-react';
+import { Bell, MessageCircle, Loader2 } from 'lucide-react';
 import { useShop } from '../../context/ShopContext';
 import { NotificationList } from './NotificationList';
+import { Modal } from '../common/Modal';
 import { useCloseOnScroll } from '../../hooks/useCloseOnScroll';
 import { isPushSupported } from '../../service/firebase';
+import { hasCustomerSession } from '../../service/api';
+import {
+  getMarketingPreferences,
+  setMarketingPreferences,
+  marketingPreferencesErrorMessage,
+} from '../../service/marketingPreferences';
 
 export const NotificationBell: React.FC = () => {
   const {
+    customer,
     notifications,
     unreadNotificationCount,
     isLoadingNotifications,
@@ -19,29 +27,71 @@ export const NotificationBell: React.FC = () => {
     showToast,
   } = useShop();
   const [isOpen, setIsOpen] = useState(false);
+  const [allowModalOpen, setAllowModalOpen] = useState(false);
+  const [whatsappOptedIn, setWhatsappOptedIn] = useState<boolean | null>(null);
+  const [isAllowing, setIsAllowing] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const close = () => setIsOpen(false);
 
-  const toggleOpen = () => {
-    // Native browser-notification permission, separate from the in-app
-    // dropdown below which stays functional regardless of it. Must run
-    // synchronously off this click so the permission prompt stays tied to
-    // the user gesture — enablePushNotifications() only awaits *after*
-    // calling Notification.requestPermission().
-    if (isPushSupported()) {
-      if (Notification.permission === 'denied') {
-        showToast('Notifications are blocked. Enable them in your browser site settings.', 'info');
-      } else if (Notification.permission === 'default') {
-        enablePushNotifications();
-      }
-    }
+  const isPushDisabled =
+    isPushSupported() &&
+    typeof Notification !== 'undefined' &&
+    Notification.permission !== 'granted';
 
+  const toggleOpen = () => {
     setIsOpen(v => {
       const next = !v;
       if (next) refreshNotifications();
       return next;
     });
+
+    if (!customer || !hasCustomerSession()) {
+      if (isPushDisabled) setAllowModalOpen(true);
+      return;
+    }
+
+    getMarketingPreferences()
+      .then(res => {
+        setWhatsappOptedIn(res.whatsapp.optedIn);
+        if (!res.whatsapp.optedIn || isPushDisabled) {
+          setAllowModalOpen(true);
+        }
+      })
+      .catch(() => {
+        if (isPushDisabled) setAllowModalOpen(true);
+      });
+  };
+
+  const handleAllow = async () => {
+    setIsAllowing(true);
+    try {
+      if (whatsappOptedIn === false && customer && hasCustomerSession()) {
+        const res = await setMarketingPreferences(true, 'account');
+        setWhatsappOptedIn(res.whatsapp.optedIn);
+        showToast('WhatsApp offers turned on', 'success');
+      }
+
+      if (isPushSupported() && typeof Notification !== 'undefined') {
+        if (Notification.permission === 'default') {
+          await enablePushNotifications();
+        } else if (Notification.permission === 'denied') {
+          showToast(
+            'Browser notifications are blocked. Please enable them in your browser site settings.',
+            'info'
+          );
+        }
+      }
+
+      setAllowModalOpen(false);
+    } catch (err) {
+      showToast(
+        marketingPreferencesErrorMessage(err, 'Could not enable notifications. Please try again.'),
+        'error'
+      );
+    } finally {
+      setIsAllowing(false);
+    }
   };
 
   useEffect(() => {
@@ -123,6 +173,60 @@ export const NotificationBell: React.FC = () => {
           </Link>
         </div>
       )}
+
+      <Modal
+        open={allowModalOpen}
+        onClose={() => {
+          if (!isAllowing) setAllowModalOpen(false);
+        }}
+        isBusy={isAllowing}
+        backdropClassName="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-allura-darkBrown/60 backdrop-blur-sm"
+        panelClassName="relative bg-allura-card border border-allura-border rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md p-5 sm:p-6 shadow-luxury focus:outline-none"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3.5 pr-6">
+            <div className="w-10 h-10 rounded-full bg-[#25D366]/10 text-[#128C7E] flex items-center justify-center flex-shrink-0">
+              {whatsappOptedIn === false ? <MessageCircle size={18} /> : <Bell size={18} />}
+            </div>
+            <div className="space-y-1 min-w-0">
+              <h3 className="font-serif text-lg text-allura-text font-normal">
+                Allow Notifications &amp; Offers
+              </h3>
+              <p className="text-xs font-sans text-allura-muted leading-relaxed">
+                {whatsappOptedIn === false
+                  ? 'WhatsApp offers are currently turned off. Allow notifications to receive private boutique offers and order updates.'
+                  : 'Notifications are currently disabled. Allow notifications to stay updated on your orders and private releases.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setAllowModalOpen(false)}
+              disabled={isAllowing}
+              className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 border border-allura-border rounded-xl text-xs font-sans font-semibold text-allura-muted hover:text-allura-text hover:bg-allura-bgSecondary transition-colors disabled:opacity-50"
+            >
+              Not now
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleAllow()}
+              disabled={isAllowing}
+              className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-allura-darkBrown hover:bg-black text-white rounded-xl text-xs font-sans font-bold uppercase tracking-wider transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {isAllowing ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Allowing…</span>
+                </>
+              ) : (
+                <span>Allow</span>
+              )}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };
