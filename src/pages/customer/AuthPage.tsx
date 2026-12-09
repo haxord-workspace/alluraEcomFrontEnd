@@ -4,7 +4,7 @@ import { CheckCircle2, ArrowRight, ShieldCheck, Phone, User, Mail, Lock, Unlock,
 import { useShop } from '../../context/ShopContext';
 import { AlluraLogo } from '../../components/common/AlluraLogo';
 import { getCustomerProfile, updateCustomerProfile, profileDisplayName, profilePhone, profileErrorMessage } from '../../service/customer';
-import { setMarketingPreferences } from '../../service/marketingPreferences';
+import { getMarketingPreferences, setMarketingPreferences } from '../../service/marketingPreferences';
 import {
   signUpRules,
   profileRules,
@@ -185,6 +185,16 @@ export const AuthPage: React.FC = () => {
   // Add to Bag / Buy Now wins (ShopContext goes to the bag / checkout), otherwise the usual redirect.
   // Without this, the signed-in customer stayed on this page and was shown "Complete Your Profile".
   const handleGoogleSuccess = () => {
+    if (!isLoginMode) {
+      // Best-effort auto-enable WhatsApp offers for new Google signups (never override if already set).
+      getMarketingPreferences()
+        .then(pref => {
+          if (!pref.whatsapp.optedIn && pref.whatsapp.updatedAt === null) {
+            return setMarketingPreferences(true, 'signup');
+          }
+        })
+        .catch(() => {});
+    }
     setIsSuccess(true);
     if (hasPendingShopAction()) {
       setIsLoading(true); // existing spinner until ShopContext navigates
