@@ -17,11 +17,10 @@ export const ToastContainer: React.FC = () => {
             key={toast.id}
             role={isError ? 'alert' : 'status'}
             aria-live={isError ? 'assertive' : 'polite'}
-            className={`pointer-events-auto flex items-start justify-between gap-3 p-4 rounded-xl shadow-luxury backdrop-blur-md animate-slide-down transition-all duration-300 ${
-              isError
-                ? 'bg-rose-950/95 border-2 border-rose-500/80 text-white shadow-rose-950/50'
-                : 'bg-allura-card/95 border border-allura-border text-allura-text'
-            }`}
+            className={`pointer-events-auto flex items-start justify-between gap-3 p-4 rounded-xl shadow-luxury backdrop-blur-md animate-slide-down transition-all duration-300 ${isError
+              ? 'bg-rose-950/95 border-2 border-rose-500/80 text-white shadow-rose-950/50'
+              : 'bg-allura-card/95 border border-allura-border text-allura-text'
+              }`}
           >
             <div className="flex items-start gap-3 flex-1 min-w-0">
               {toast.type === 'gold' ? (
@@ -44,22 +43,35 @@ export const ToastContainer: React.FC = () => {
 
               <div className="flex-1 min-w-0">
                 <p
-                  className={`text-xs sm:text-sm font-medium leading-relaxed break-words ${
-                    isError ? 'text-rose-100 font-sans' : 'text-allura-text'
-                  }`}
+                  className={`text-xs sm:text-sm font-medium leading-relaxed break-words ${isError ? 'text-rose-100 font-sans' : 'text-allura-text'
+                    }`}
                 >
                   {toast.message}
                 </p>
+                {toast.action && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toast.action?.onClick();
+                      removeToast(toast.id);
+                    }}
+                    className={`mt-1.5 inline-flex items-center text-xs font-sans font-bold underline underline-offset-2 transition-colors ${isError
+                      ? 'text-white hover:text-rose-200'
+                      : 'text-allura-goldDark hover:text-allura-darkBrown'
+                      }`}
+                  >
+                    {toast.action.label}
+                  </button>
+                )}
               </div>
             </div>
 
             <button
               onClick={() => removeToast(toast.id)}
-              className={`p-1 transition-colors flex-shrink-0 rounded-md ${
-                isError
-                  ? 'text-rose-300 hover:text-white hover:bg-rose-900/50'
-                  : 'text-allura-muted hover:text-allura-text hover:bg-allura-bgSecondary'
-              }`}
+              className={`p-1 transition-colors flex-shrink-0 rounded-md ${isError
+                ? 'text-rose-300 hover:text-white hover:bg-rose-900/50'
+                : 'text-allura-muted hover:text-allura-text hover:bg-allura-bgSecondary'
+                }`}
               aria-label="Close notification"
             >
               <X size={15} />

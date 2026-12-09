@@ -1,12 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, RefreshCw, Bug, Copy, Check } from 'lucide-react';
+import { Loader2, RefreshCw } from 'lucide-react';
 import { useAdmin } from '../../../context/AdminContext';
 import { readLocal, writeLocal } from '../../../utils/whatsappLocalStore';
 import {
   previewWhatsAppAudience,
   whatsappCampaignErrorMessage,
 } from '../../../service/whatsappCampaigns';
-import type { WhatsAppAudiencePreviewDebugInfo } from '../../../service/whatsappCampaigns';
 import type { WhatsAppAudience, WhatsAppAudiencePreview } from '../../../types/whatsappCampaign';
 
 interface AudienceSelectorProps {
@@ -52,17 +51,13 @@ export const AudienceSelector: React.FC<AudienceSelectorProps> = ({
   sentInLast24Hours,
   onPreviewChange,
 }) => {
-  const { currentAdmin, realRole } = useAdmin();
+  const { currentAdmin } = useAdmin();
   const adminId = currentAdmin?.id || '';
   const [preview, setPreview] = useState<WhatsAppAudiencePreview | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [costPerMessage, setCostPerMessage] = useState<string>(() => readLocal(adminId, 'cost-per-message', ''));
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // Super-Admin-only debug panel (STEP 3): the exact last request/response, never shown to other roles.
-  const [debugInfo, setDebugInfo] = useState<WhatsAppAudiencePreviewDebugInfo | null>(null);
-  const [debugOpen, setDebugOpen] = useState(false);
-  const [debugCopied, setDebugCopied] = useState(false);
   // Guards a stale, slower-to-resolve request from overwriting a newer one's result.
   const requestIdRef = useRef(0);
 
@@ -71,9 +66,7 @@ export const AudienceSelector: React.FC<AudienceSelectorProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      const result = await previewWhatsAppAudience(audience, info => {
-        if (requestId === requestIdRef.current) setDebugInfo(info);
-      });
+      const result = await previewWhatsAppAudience(audience);
       if (requestId !== requestIdRef.current) return; // a newer request already landed
       setPreview(result);
       onPreviewChange?.(result);
@@ -102,16 +95,6 @@ export const AudienceSelector: React.FC<AudienceSelectorProps> = ({
   const total = preview
     ? BAR_SEGMENTS.reduce((sum, seg) => sum + (preview[seg.key] as number | undefined ?? 0), 0) || 1
     : 1;
-  // Dev sanity check (Super Admin debug only): does matched equal the sum of its parts?
-  const countersSum = preview
-    ? (preview.willReceive ?? 0) +
-      (preview.notOptedIn ?? 0) +
-      (preview.noPhone ?? 0) +
-      (preview.optedOutByReply ?? 0) +
-      (preview.unsupportedCountry ?? 0) +
-      (preview.duplicatePhone ?? 0)
-    : 0;
-  const countersAddUp = preview?.matched != null ? countersSum === preview.matched : null;
 
   return (
     <div className="space-y-4">
@@ -267,62 +250,6 @@ export const AudienceSelector: React.FC<AudienceSelectorProps> = ({
           />
         </div>
       </div>
-
-      {realRole === 'SUPER_ADMIN' && (
-        <div className="border border-stone-200 rounded-xl overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setDebugOpen(o => !o)}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[36px] text-[11px] font-sans font-semibold text-stone-500 hover:bg-stone-50"
-          >
-            <span className="inline-flex items-center gap-1.5"><Bug size={12} /> Debug (Super Admin only)</span>
-            <span className="text-stone-400">{debugOpen ? 'Hide' : 'Show'}</span>
-          </button>
-          {debugOpen && (
-            <div className="px-3 pb-3 space-y-2 text-xs font-sans">
-              {!debugInfo ? (
-                <p className="text-stone-400">No audience-preview request has been made yet.</p>
-              ) : (
-                <>
-                  <div className="flex items-center justify-between">
-                    <span className={`font-semibold ${debugInfo.isError ? 'text-rose-600' : 'text-stone-700'}`}>
-                      POST /admin/whatsapp-marketing/audience-preview — {debugInfo.status ?? 'network error'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await navigator.clipboard.writeText(JSON.stringify(debugInfo, null, 2));
-                        setDebugCopied(true);
-                        setTimeout(() => setDebugCopied(false), 2000);
-                      }}
-                      className="inline-flex items-center gap-1 text-[11px] text-stone-500 hover:text-stone-900"
-                    >
-                      {debugCopied ? <Check size={12} /> : <Copy size={12} />} {debugCopied ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                  <div>
-                    <p className="text-[10px] uppercase font-bold text-stone-400 mb-1">Request body</p>
-                    <pre className="bg-stone-50 border border-stone-200 rounded-lg p-2 overflow-x-auto text-[11px]">
-                      {JSON.stringify(debugInfo.requestBody, null, 2)}
-                    </pre>
-                  </div>
-                  <div>
-                    <p className="text-[10px] uppercase font-bold text-stone-400 mb-1">Raw response</p>
-                    <pre className="bg-stone-50 border border-stone-200 rounded-lg p-2 overflow-x-auto text-[11px] max-h-48 overflow-y-auto">
-                      {JSON.stringify(debugInfo.raw, null, 2)}
-                    </pre>
-                  </div>
-                  {countersAddUp != null && (
-                    <p className={countersAddUp ? 'text-emerald-700' : 'text-rose-600'}>
-                      Counters add up: {countersAddUp ? 'yes' : 'no'} (sum {countersSum} vs matched {preview?.matched})
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 };

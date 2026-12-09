@@ -64,10 +64,16 @@ import {
   sanitizeNotificationText,
 } from '../utils/userFacingText';
 
+interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface ToastNotification {
   id: string;
   message: string;
   type?: 'success' | 'info' | 'gold' | 'error';
+  action?: ToastAction;
 }
 
 interface ShopContextType {
@@ -188,7 +194,7 @@ interface ShopContextType {
 
   // Toast Notifications
   toasts: ToastNotification[];
-  showToast: (message: string, type?: 'success' | 'info' | 'gold' | 'error') => void;
+  showToast: (message: string, type?: 'success' | 'info' | 'gold' | 'error', action?: ToastAction) => void;
   removeToast: (id: string) => void;
 
   // Currency & Utility Formatters
@@ -588,9 +594,9 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [aiMessages]);
 
-  const showToast = useCallback((message: string, type: 'success' | 'info' | 'gold' | 'error' = 'gold') => {
+  const showToast = useCallback((message: string, type: 'success' | 'info' | 'gold' | 'error' = 'gold', action?: ToastAction) => {
     const id = Math.random().toString(36).substring(2, 9);
-    setToasts(prev => [...prev, { id, message, type }]);
+    setToasts(prev => [...prev, { id, message, type, action }]);
     const duration = type === 'error' ? 6500 : 3600;
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
@@ -1247,24 +1253,24 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         response.user?.phone && typeof response.user.phone === 'object' && response.user.phone.number
           ? `${response.user.phone.countryCode || '+91'} ${response.user.phone.number}`.trim()
           : typeof response.user?.phone === 'string' && response.user.phone.trim()
-          ? response.user.phone.trim()
-          : data.phone?.number
-          ? `${data.phone.countryCode || '+91'} ${data.phone.number}`.trim()
-          : '';
+            ? response.user.phone.trim()
+            : data.phone?.number
+              ? `${data.phone.countryCode || '+91'} ${data.phone.number}`.trim()
+              : '';
 
       const userProfile: CustomerProfile = response.user
         ? {
-            ...response.user,
-            phone: phoneStr || response.user.phone || '',
-          }
+          ...response.user,
+          phone: phoneStr || response.user.phone || '',
+        }
         : {
-            id: `usr-${Date.now()}`,
-            name: data.name || data.email.split('@')[0],
-            email: data.email,
-            phone: phoneStr,
-            isCircleMember: false,
-            addresses: [],
-          };
+          id: `usr-${Date.now()}`,
+          name: data.name || data.email.split('@')[0],
+          email: data.email,
+          phone: phoneStr,
+          isCircleMember: false,
+          addresses: [],
+        };
       setCustomer(userProfile);
       dispatch(fetchCustomerProfile());
       showToast(`Welcome to Allura, ${userProfile.name}!`, 'gold');
@@ -1285,7 +1291,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const next = prev ? { ...prev, ...profile } : (profile as CustomerProfile);
       try {
         localStorage.setItem('allura_customer', JSON.stringify(next));
-      } catch {}
+      } catch { }
       return next;
     });
     showToast('Profile updated successfully', 'success');
