@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useShop } from '../../context/ShopContext';
 import { useConfirm } from '../../context/ConfirmContext';
+import { WhatsAppOffersCard } from '../../components/customer/WhatsAppOffersCard';
 import { formatCustomerNotificationView } from '../../utils/userFacingText';
 import { getPushCapabilityStatus, isIOSDevice, isInstalledPWA, type PushCapabilityStatus } from '../../utils/pushPlatform';
 
@@ -143,6 +144,9 @@ export const NotificationsPage: React.FC = () => {
           <span>Mark All as Read</span>
         </button>
       </div>
+
+      {/* WhatsApp Offers Preference Card */}
+      <WhatsAppOffersCard />
 
       {/* Push Notifications Status / Control Card */}
       <div className="bg-allura-card border border-allura-border/80 rounded-2xl p-5 sm:p-6 shadow-subtle">
@@ -294,11 +298,10 @@ export const NotificationsPage: React.FC = () => {
           <button
             key={cat}
             onClick={() => setActiveCategory(cat)}
-            className={`px-4 py-2 rounded-full text-xs font-sans font-semibold transition-colors whitespace-nowrap ${
-              activeCategory === cat
-                ? 'bg-allura-darkBrown text-white shadow-xs'
-                : 'bg-allura-card text-allura-muted hover:text-allura-text border border-allura-border'
-            }`}
+            className={`px-4 py-2 rounded-full text-xs font-sans font-semibold transition-colors whitespace-nowrap ${activeCategory === cat
+              ? 'bg-allura-darkBrown text-white shadow-xs'
+              : 'bg-allura-card text-allura-muted hover:text-allura-text border border-allura-border'
+              }`}
           >
             {cat}
           </button>
@@ -337,11 +340,10 @@ export const NotificationsPage: React.FC = () => {
             return (
               <div
                 key={notif.id}
-                className={`p-4 sm:p-5 rounded-2xl border transition-all flex items-start justify-between gap-4 ${
-                  notif.isRead
-                    ? 'bg-allura-card border-allura-border/60 text-allura-muted'
-                    : 'bg-white border-allura-gold/40 shadow-xs text-allura-text'
-                }`}
+                className={`p-4 sm:p-5 rounded-2xl border transition-all flex items-start justify-between gap-4 ${notif.isRead
+                  ? 'bg-allura-card border-allura-border/60 text-allura-muted'
+                  : 'bg-white border-allura-gold/40 shadow-xs text-allura-text'
+                  }`}
               >
                 <div className="flex items-start gap-3.5">
                   <div className="w-9 h-9 rounded-full bg-allura-bgSecondary/80 flex items-center justify-center flex-shrink-0 mt-0.5">

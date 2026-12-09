@@ -62,6 +62,9 @@ export const CollectionPage: React.FC = () => {
 
   const [collectionLoadError, setCollectionLoadError] = useState(false);
   const [collectionAttempt, setCollectionAttempt] = useState(0);
+  const [isLoadingOtherCollections, setIsLoadingOtherCollections] = useState(true);
+  const [bannerLoaded, setBannerLoaded] = useState(false);
+  const [bannerError, setBannerError] = useState(false);
 
   // Helper to resolve products belonging to a collection
   const resolveCollectionProducts = async (
@@ -156,13 +159,20 @@ export const CollectionPage: React.FC = () => {
   // 1b. Other ACTIVE collections for the "Explore other edits" section
   useEffect(() => {
     let active = true;
-    getStoreCollections().then(cols => {
-      if (active) setStoreCollections(cols);
-    });
+    getStoreCollections()
+      .then(cols => {
+        if (active) setStoreCollections(cols);
+      })
+      .catch(() => {
+        if (active) setStoreCollections([]);
+      })
+      .finally(() => {
+        if (active) setIsLoadingOtherCollections(false);
+      });
     return () => { active = false; };
   }, []);
 
-  // Banner content from the API collection (neutral text while it loads, no dummy data)
+  // Banner content from the API collection (empty string when missing — never a dummy photo)
   const currentCollectionMeta = useMemo(() => {
     const rawImg = activeCollection
       ? typeof activeCollection.image === 'string'
@@ -174,7 +184,7 @@ export const CollectionPage: React.FC = () => {
       title: activeCollection?.name || '',
       tagline: 'CURATED COLLECTION',
       description: activeCollection?.description || '',
-      image: rawImg || '/images/editorial-banners/allura-collection.jpeg',
+      image: rawImg || '',
     };
   }, [activeCollection]);
 
@@ -343,11 +353,18 @@ export const CollectionPage: React.FC = () => {
          Boolean(b.desktopImage)
   );
 
-  const bannerImg = liveCollectionBanner?.desktopImage || currentCollectionMeta.image;
-  const bannerMobileImg = liveCollectionBanner?.mobileImage;
+  const bannerImg = collectionResolved
+    ? (liveCollectionBanner?.desktopImage || currentCollectionMeta.image)
+    : '';
+  const bannerMobileImg = collectionResolved ? liveCollectionBanner?.mobileImage : undefined;
   const bannerTitle = liveCollectionBanner?.headline || liveCollectionBanner?.title || currentCollectionMeta.title;
   const bannerTagline = liveCollectionBanner?.badge || currentCollectionMeta.tagline;
   const bannerDesc = liveCollectionBanner?.subtitle || liveCollectionBanner?.description || currentCollectionMeta.description;
+
+  useEffect(() => {
+    setBannerLoaded(false);
+    setBannerError(false);
+  }, [bannerImg, slug]);
 
   const handleResetFilters = () => {
     setSearchQuery('');
@@ -418,33 +435,65 @@ export const CollectionPage: React.FC = () => {
     <div className="space-y-6 sm:space-y-12 pb-16">
       {/* Editorial Collection Hero Banner */}
       <section className="relative h-[40vh] sm:h-[48vh] min-h-[300px] sm:min-h-[360px] w-full overflow-hidden bg-allura-bgSecondary">
-        <picture className="w-full h-full">
-          {bannerMobileImg && (
-            <source media="(max-width: 640px)" srcSet={bannerMobileImg} />
-          )}
-          <img
-            src={bannerImg}
-            alt={bannerTitle}
-            className={`w-full h-full object-cover ${
-              bannerMobileImg && bannerMobileImg !== bannerImg
-                ? 'object-[center_top]'
-                : 'object-[80%_20%] sm:object-[center_top]'
-            }`}
-          />
-        </picture>
-        <div className="absolute inset-0 bg-gradient-to-t from-allura-darkBrown/90 via-allura-darkBrown/45 to-transparent flex items-end">
-          <div className="max-w-7xl mx-auto px-6 lg:px-8 py-8 sm:py-10 w-full text-allura-card space-y-2 sm:space-y-3">
-            <span className="text-[10px] sm:text-[11px] font-sans font-bold tracking-[0.3em] uppercase text-allura-gold">
-              {bannerTagline}
-            </span>
-            <h1 className="font-serif text-2xl sm:text-4xl lg:text-5xl font-normal uppercase tracking-tight">
-              {bannerTitle}
-            </h1>
-            <p className="text-xs sm:text-sm text-allura-bgSecondary/90 font-sans max-w-xl leading-relaxed">
-              {bannerDesc}
-            </p>
+        {!collectionResolved ? (
+          <div className="w-full h-full bg-allura-bgSecondary animate-pulse" aria-busy="true" aria-label="Loading collection" />
+        ) : bannerImg && !bannerError ? (
+          <>
+            {!bannerLoaded && (
+              <div className="absolute inset-0 bg-allura-bgSecondary animate-pulse" aria-hidden="true" />
+            )}
+            <picture className="w-full h-full block">
+              {bannerMobileImg && (
+                <source media="(max-width: 640px)" srcSet={bannerMobileImg} />
+              )}
+              <img
+                src={bannerImg}
+                alt={bannerTitle}
+                width={1920}
+                height={768}
+                fetchPriority="high"
+                onLoad={() => setBannerLoaded(true)}
+                onError={() => setBannerError(true)}
+                className={`w-full h-full object-cover transition-opacity duration-200 ${
+                  bannerLoaded ? 'opacity-100' : 'opacity-0'
+                } ${
+                  bannerMobileImg && bannerMobileImg !== bannerImg
+                    ? 'object-[center_top]'
+                    : 'object-[80%_20%] sm:object-[center_top]'
+                }`}
+              />
+            </picture>
+            <div className="absolute inset-0 bg-gradient-to-t from-allura-darkBrown/90 via-allura-darkBrown/45 to-transparent flex items-end">
+              <div className="max-w-7xl mx-auto px-6 lg:px-8 py-8 sm:py-10 w-full text-allura-card space-y-2 sm:space-y-3">
+                <span className="text-[10px] sm:text-[11px] font-sans font-bold tracking-[0.3em] uppercase text-allura-gold">
+                  {bannerTagline}
+                </span>
+                <h1 className="font-serif text-2xl sm:text-4xl lg:text-5xl font-normal uppercase tracking-tight">
+                  {bannerTitle}
+                </h1>
+                <p className="text-xs sm:text-sm text-allura-bgSecondary/90 font-sans max-w-xl leading-relaxed">
+                  {bannerDesc}
+                </p>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="w-full h-full bg-gradient-to-br from-[#561C08] via-[#3D1406] to-[#240B03] flex items-end">
+            <div className="max-w-7xl mx-auto px-6 lg:px-8 py-8 sm:py-10 w-full text-allura-card space-y-2 sm:space-y-3">
+              <span className="text-[10px] sm:text-[11px] font-sans font-bold tracking-[0.3em] uppercase text-allura-gold">
+                {bannerTagline}
+              </span>
+              <h1 className="font-serif text-2xl sm:text-4xl lg:text-5xl font-normal uppercase tracking-tight">
+                {bannerTitle}
+              </h1>
+              {bannerDesc && (
+                <p className="text-xs sm:text-sm text-allura-bgSecondary/90 font-sans max-w-xl leading-relaxed">
+                  {bannerDesc}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
       {/* Main Collection Content: Filter, Search, Sort & Products */}
@@ -643,33 +692,47 @@ export const CollectionPage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {storeCollections
-            .filter(c => c.slug !== slug && c.id !== slug && (!activeCollection || c.name?.toLowerCase() !== activeCollection.name?.toLowerCase()))
-            .slice(0, 4)
-            .map(col => {
-              const rawImg = typeof (col as any).image === 'string'
-                ? (col as any).image
-                : ((col as any).image?.url || (col as any).image?.thumbnailUrl || '/images/editorial-banners/allura-collection.jpeg');
-              const colTitle = (col as any).name || (col as any).title;
-              return (
-                <Link
-                  key={col.id}
-                  to={`/collections/${col.slug || col.id}`}
-                  className="group relative aspect-[4/3] rounded-lg overflow-hidden border border-allura-border/60 shadow-xs"
-                >
-                  <img
-                    src={rawImg}
-                    alt={colTitle}
-                    className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
-                  />
-                  <div className="absolute inset-0 bg-allura-darkBrown/60 flex items-center justify-center p-3 text-center text-allura-card group-hover:bg-allura-darkBrown/40 transition-colors">
-                    <h4 className="font-serif text-sm sm:text-base font-medium tracking-wider uppercase">
-                      {colTitle}
-                    </h4>
-                  </div>
-                </Link>
-              );
-            })}
+          {isLoadingOtherCollections && storeCollections.length === 0 ? (
+            [0, 1, 2, 3].map(i => (
+              <div
+                key={i}
+                className="aspect-[4/3] rounded-lg bg-allura-bgSecondary animate-pulse border border-allura-border/40"
+              />
+            ))
+          ) : (
+            storeCollections
+              .filter(c => c.slug !== slug && c.id !== slug && (!activeCollection || c.name?.toLowerCase() !== activeCollection.name?.toLowerCase()))
+              .slice(0, 4)
+              .map(col => {
+                const rawImg = typeof (col as any).image === 'string'
+                  ? (col as any).image
+                  : ((col as any).image?.url || (col as any).image?.thumbnailUrl || '');
+                const colTitle = (col as any).name || (col as any).title;
+                return (
+                  <Link
+                    key={col.id}
+                    to={`/collections/${col.slug || col.id}`}
+                    className="group relative aspect-[4/3] rounded-lg overflow-hidden border border-allura-border/60 shadow-xs bg-gradient-to-br from-[#561C08] to-[#240B03]"
+                  >
+                    {rawImg && (
+                      <img
+                        src={rawImg}
+                        alt={colTitle}
+                        onError={e => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                      />
+                    )}
+                    <div className="absolute inset-0 bg-allura-darkBrown/60 flex items-center justify-center p-3 text-center text-allura-card group-hover:bg-allura-darkBrown/40 transition-colors">
+                      <h4 className="font-serif text-sm sm:text-base font-medium tracking-wider uppercase">
+                        {colTitle}
+                      </h4>
+                    </div>
+                  </Link>
+                );
+              })
+          )}
         </div>
       </section>
     </div>

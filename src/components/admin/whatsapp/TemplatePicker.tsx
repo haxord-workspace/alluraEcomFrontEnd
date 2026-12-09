@@ -1,7 +1,25 @@
 import React from 'react';
-import { RefreshCw, Loader2, Image as ImageIcon, Type as TypeIcon, MessageSquare } from 'lucide-react';
-import { StatusBadge } from '../../common/StatusBadge';
 import type { WhatsAppTemplate } from '../../../types/whatsappCampaign';
+
+export interface DraftLayoutButton {
+  id: string;
+  type: 'VISIT_WEBSITE' | 'COPY_CODE' | 'QUICK_REPLY';
+  text: string;
+  url?: string;
+}
+
+export interface DraftLayout {
+  id: string;
+  name: string;
+  language: string;
+  headerType: 'NONE' | 'TEXT' | 'IMAGE';
+  headerText: string;
+  bodyText: string;
+  footerText: string;
+  buttons: DraftLayoutButton[];
+  createdAt: string;
+  updatedAt: string;
+}
 
 interface TemplatePickerProps {
   templates: WhatsAppTemplate[];
@@ -11,6 +29,11 @@ interface TemplatePickerProps {
   isLoading?: boolean;
   isRefreshing?: boolean;
   disabled?: boolean;
+  onOpenNewLayout: () => void;
+  draftLayouts: DraftLayout[];
+  onOpenDraftLayout: (draft: DraftLayout) => void;
+  onDuplicateDraftLayout: (draft: DraftLayout) => void;
+  onDeleteDraftLayout: (draft: DraftLayout) => void;
 }
 
 const approvalLabel = (status: string) => {
@@ -21,7 +44,15 @@ const approvalLabel = (status: string) => {
   return status;
 };
 
-/** "cart_abandoned_v2" -> "Cart Abandoned V2" — a readable fallback when a template has no friendlier name on file. */
+const approvalBadgeClass = (status: string) => {
+  const s = status.toUpperCase();
+  if (s === 'APPROVED') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  if (s === 'PENDING') return 'bg-amber-50 text-amber-800 border-amber-200';
+  if (s === 'REJECTED') return 'bg-rose-50 text-rose-700 border-rose-200';
+  return 'bg-stone-100 text-stone-600 border-stone-200';
+};
+
+/** "cart_abandoned_v2" -> "Cart Abandoned V2" */
 const friendlyTitle = (name: string): string =>
   name
     .split(/[_-]+/)
@@ -29,13 +60,20 @@ const friendlyTitle = (name: string): string =>
     .map(word => (word.length <= 2 ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
     .join(' ');
 
-const headerIcon = (format?: string) => {
-  if (format === 'IMAGE') return <ImageIcon size={14} />;
-  if (format === 'TEXT') return <TypeIcon size={14} />;
-  return <MessageSquare size={14} />;
+const normalizeLayoutKey = (name: string): string =>
+  name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
+const describeTemplate = (t: WhatsAppTemplate): string => {
+  const parts: string[] = [];
+  if (t.header?.format === 'IMAGE') parts.push('Image header');
+  else if (t.header?.format === 'TEXT') parts.push('Text header');
+  else parts.push('Text only');
+  if (t.buttons?.length) parts.push(`${t.buttons.length} button${t.buttons.length > 1 ? 's' : ''}`);
+  if (t.language) parts.push(t.language);
+  return parts.join(' • ');
 };
 
-/** Template picker as selectable cards: friendly title, one-line body preview, status badge, approved-first. */
+/** Text-only message layout cards + draft layouts list. */
 export const TemplatePicker: React.FC<TemplatePickerProps> = ({
   templates,
   selectedName,
@@ -44,26 +82,50 @@ export const TemplatePicker: React.FC<TemplatePickerProps> = ({
   isLoading,
   isRefreshing,
   disabled,
+  onOpenNewLayout,
+  draftLayouts,
+  onOpenDraftLayout,
+  onDuplicateDraftLayout,
+  onDeleteDraftLayout,
 }) => {
   const sorted = [...templates].sort((a, b) => {
-    const rank = (t: WhatsAppTemplate) => (t.status.toUpperCase() === 'APPROVED' ? 0 : t.status.toUpperCase() === 'PENDING' ? 1 : 2);
+    const rank = (t: WhatsAppTemplate) =>
+      t.status.toUpperCase() === 'APPROVED' ? 0 : t.status.toUpperCase() === 'PENDING' ? 1 : 2;
     return rank(a) - rank(b);
   });
 
+  const findApprovedMatch = (draftName: string): WhatsAppTemplate | undefined => {
+    const draftKey = normalizeLayoutKey(draftName);
+    if (!draftKey) return undefined;
+    return templates.find(
+      t =>
+        t.supported &&
+        t.status.toUpperCase() === 'APPROVED' &&
+        (t.name.toLowerCase() === draftName.trim().toLowerCase() || normalizeLayoutKey(t.name) === draftKey)
+    );
+  };
+
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[10px] uppercase font-bold text-stone-500">Choose a message layout</p>
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={isRefreshing}
-          title="Refresh from Meta"
-          aria-label="Refresh templates from Meta"
-          className="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-600 disabled:opacity-50"
-        >
-          {isRefreshing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenNewLayout}
+            className="px-3 py-2 min-h-[44px] text-xs font-sans font-semibold border border-stone-200 rounded-xl bg-white hover:bg-stone-50 text-stone-700"
+          >
+            Write a new layout
+          </button>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isRefreshing}
+            className="px-3 py-2 min-h-[44px] text-xs font-sans font-semibold border border-stone-200 rounded-xl bg-white hover:bg-stone-50 text-stone-700 disabled:opacity-50"
+          >
+            {isRefreshing ? 'Refreshing…' : 'Refresh from Meta'}
+          </button>
+        </div>
       </div>
 
       {isLoading && (
@@ -75,7 +137,9 @@ export const TemplatePicker: React.FC<TemplatePickerProps> = ({
       )}
 
       {!isLoading && sorted.length === 0 && (
-        <p className="text-[11px] text-stone-400 font-sans py-2">No message layouts found. Try "Refresh from Meta".</p>
+        <p className="text-xs text-stone-500 font-sans py-2">
+          No message layouts found. Press &ldquo;Refresh from Meta&rdquo; to check again.
+        </p>
       )}
 
       {!isLoading && sorted.length > 0 && (
@@ -93,28 +157,112 @@ export const TemplatePicker: React.FC<TemplatePickerProps> = ({
                 disabled={disabled || !selectable}
                 onClick={() => onSelect(t)}
                 title={!selectable ? reason : undefined}
-                className={`text-left p-3 rounded-xl border transition-colors ${
+                className={`text-left p-3.5 rounded-xl border transition-colors min-h-[44px] ${
                   isSelected
-                    ? 'border-[#561C08] bg-[#561C08]/5 ring-1 ring-[#561C08]'
+                    ? 'border-2 border-[#561C08] bg-[#561C08]/5'
                     : selectable
-                      ? 'border-stone-200 bg-white hover:border-stone-300 hover:bg-stone-50'
-                      : 'border-stone-150 bg-stone-50 opacity-60 cursor-not-allowed'
+                      ? 'border-stone-200 bg-white hover:border-stone-400 hover:bg-stone-50'
+                      : 'border-stone-200 bg-stone-50 opacity-60 cursor-not-allowed'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2 mb-1">
-                  <span className="flex items-center gap-1.5 text-xs font-sans font-semibold text-stone-800 truncate">
-                    {headerIcon(t.header?.format)}
+                  <span className="text-xs font-sans font-semibold text-stone-900 truncate">
                     {friendlyTitle(t.name)}
                   </span>
-                  <StatusBadge status={approvalLabel(t.status)} size="sm" />
+                  <span
+                    className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-sans font-semibold border ${approvalBadgeClass(t.status)}`}
+                  >
+                    {approvalLabel(t.status)}
+                  </span>
                 </div>
-                <p className="text-[11px] text-stone-500 line-clamp-2">{t.body.text}</p>
+                <p className="text-[11px] text-stone-500 mb-1 truncate">{describeTemplate(t)}</p>
+                <p className="text-[11px] text-stone-600 line-clamp-1">{t.body.text}</p>
                 {!selectable && (
                   <p className="text-[10px] text-rose-600 mt-1">{reason}</p>
                 )}
               </button>
             );
           })}
+        </div>
+      )}
+
+      {draftLayouts.length > 0 && (
+        <div className="pt-2 border-t border-stone-100 space-y-2.5">
+          <p className="text-[10px] uppercase font-bold text-stone-500">My draft layouts</p>
+          <div className="space-y-2">
+            {draftLayouts.map(draft => {
+              const approvedMatch = findApprovedMatch(draft.name);
+              return (
+                <div
+                  key={draft.id}
+                  className="p-3.5 rounded-xl border border-stone-200 bg-stone-50/70 space-y-2"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-sans font-semibold text-stone-900 truncate">
+                        {draft.name || 'Untitled layout'}
+                      </p>
+                      <p className="text-[11px] text-stone-500">
+                        {draft.language} • Created {new Date(draft.createdAt).toLocaleDateString('en-IN')}
+                      </p>
+                    </div>
+                    {approvedMatch ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-sans font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        Approved, ready to use
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-sans font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                        Not approved
+                      </span>
+                    )}
+                  </div>
+
+                  {approvedMatch ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] text-emerald-800">
+                        This layout is now approved on Meta and ready to send.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onSelect(approvedMatch)}
+                        className="px-3 py-1.5 min-h-[36px] text-xs font-sans font-semibold bg-[#561C08] text-white rounded-lg hover:bg-[#561C08]/90"
+                      >
+                        Use approved layout
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-stone-500">
+                      Waiting for Meta approval. Submit it to your WhatsApp template approver, then press Refresh from Meta.
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onOpenDraftLayout(draft)}
+                      className="px-3 py-1.5 min-h-[36px] text-xs font-sans font-semibold border border-stone-200 bg-white rounded-lg text-stone-700 hover:bg-stone-50"
+                    >
+                      Open
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDuplicateDraftLayout(draft)}
+                      className="px-3 py-1.5 min-h-[36px] text-xs font-sans font-semibold border border-stone-200 bg-white rounded-lg text-stone-700 hover:bg-stone-50"
+                    >
+                      Duplicate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteDraftLayout(draft)}
+                      className="px-3 py-1.5 min-h-[36px] text-xs font-sans font-semibold border border-stone-200 bg-white rounded-lg text-rose-600 hover:bg-rose-50"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>
