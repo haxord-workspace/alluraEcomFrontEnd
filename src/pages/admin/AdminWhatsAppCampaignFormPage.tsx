@@ -20,7 +20,7 @@ import {
   isNotDeployed,
 } from '../../service/whatsappCampaigns';
 import { WhatsAppStatusBar } from '../../components/admin/whatsapp/WhatsAppStatusBar';
-import { TemplatePicker, type DraftLayout } from '../../components/admin/whatsapp/TemplatePicker';
+import { TemplatePicker } from '../../components/admin/whatsapp/TemplatePicker';
 import { TemplateFields } from '../../components/admin/whatsapp/TemplateFields';
 import { WhatsAppPreview } from '../../components/admin/whatsapp/WhatsAppPreview';
 import { AudienceSelector } from '../../components/admin/whatsapp/AudienceSelector';
@@ -75,7 +75,7 @@ interface ChecklistItem {
 export const AdminWhatsAppCampaignFormPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { hasPermission, currentAdmin } = useAdmin();
+  const { hasPermission, currentAdmin, banners } = useAdmin();
   const { showToast } = useShop();
   const canCreate = hasPermission('push_email_alerts', 'create');
   const adminId = currentAdmin?.id || '';
@@ -94,6 +94,8 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [collectionLinkOptions, setCollectionLinkOptions] = useState<{ name: string; slug: string }[]>([]);
   const [categoryLinkOptions, setCategoryLinkOptions] = useState<{ name: string; slug: string }[]>([]);
+  const [isLoadingLinks, setIsLoadingLinks] = useState(false);
+  const [linksLoadError, setLinksLoadError] = useState(false);
   const [previousHeaderImages, setPreviousHeaderImages] = useState<string[]>([]);
   const [existingCampaigns, setExistingCampaigns] = useState<{ id: string; name: string }[]>([]);
   const [activeStep, setActiveStep] = useState(1);
@@ -122,37 +124,29 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
   const [sendOpen, setSendOpen] = useState(false);
 
   // Local-only layout editor & drafts (never sent to API)
-  const [editorState, setEditorState] = useState<{
-    open: boolean;
-    mode: 'custom-version' | 'new-layout';
-    draftLayout: DraftLayout | null;
-  }>({ open: false, mode: 'custom-version', draftLayout: null });
-
-  const [draftLayouts, setDraftLayouts] = useState<DraftLayout[]>(() =>
-    readLocal<DraftLayout[]>(adminId, 'draft-layouts', [])
-  );
+  const [editorOpen, setEditorOpen] = useState(false);
   const [customDraft, setCustomDraft] = useState<CustomVersionDraft | null>(null);
-
-  useEffect(() => {
-    setDraftLayouts(readLocal<DraftLayout[]>(adminId, 'draft-layouts', []));
-  }, [adminId]);
+  const [approvalPhotoNote, setApprovalPhotoNote] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (!selectedTemplate) {
       setCustomDraft(null);
+      setApprovalPhotoNote(undefined);
       return;
     }
     setCustomDraft(readLocal<CustomVersionDraft | null>(adminId, `custom-version:${selectedTemplate.name}`, null));
+    setApprovalPhotoNote(readLocal<string | undefined>(adminId, `approval-photo:${selectedTemplate.name}`, undefined));
   }, [adminId, selectedTemplate]);
 
   const savedSnapshotRef = useRef<string>('');
 
   // Strictly the 9 whitelisted API keys — never include custom drafts, UI state, or extra fields.
+  // headerMediaUrl is only sent for IMAGE-header layouts.
   const buildInput = (): WhatsAppCampaignInput => ({
     name,
     templateName: selectedTemplate?.name || '',
     templateLanguage: selectedTemplate?.language || '',
-    headerMediaUrl,
+    headerMediaUrl: selectedTemplate?.header?.format === 'IMAGE' ? headerMediaUrl : undefined,
     headerText,
     bodyValues,
     buttonValues: buttonValues.length ? buttonValues : undefined,
@@ -248,23 +242,41 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
       .finally(() => setIsStatusLoading(false));
   };
 
+  const fetchLinks = () => {
+    setIsLoadingLinks(true);
+    setLinksLoadError(false);
+    Promise.allSettled([getAdminCollections(), getCategories()])
+      .then(([colRes, catRes]) => {
+        let failed = false;
+        if (colRes.status === 'fulfilled') {
+          setCollectionLinkOptions(
+            colRes.value
+              .filter(c => !!c.slug)
+              .map(c => ({ name: c.name, slug: `collections/${String(c.slug).replace(/^\/+/, '')}` }))
+          );
+        } else {
+          setCollectionLinkOptions([]);
+          failed = true;
+        }
+        if (catRes.status === 'fulfilled') {
+          setCategoryLinkOptions(
+            catRes.value
+              .filter(c => !!c.slug)
+              .map(c => ({ name: c.name, slug: `category/${String(c.slug).replace(/^\/+/, '')}` }))
+          );
+        } else {
+          setCategoryLinkOptions([]);
+          failed = true;
+        }
+        setLinksLoadError(failed);
+      })
+      .finally(() => setIsLoadingLinks(false));
+  };
+
   useEffect(() => {
     fetchStatus();
+    fetchLinks();
     getAdminCoupons().then(setCoupons).catch(() => setCoupons([]));
-    getAdminCollections()
-      .then(list =>
-        setCollectionLinkOptions(
-          list
-            .filter(c => !!c.slug)
-            .map(c => ({ name: c.name, slug: String(c.slug).replace(/^\/+/, '') }))
-        )
-      )
-      .catch(() => setCollectionLinkOptions([]));
-    getCategories()
-      .then(list =>
-        setCategoryLinkOptions(list.map(c => ({ name: c.name, slug: c.slug.replace(/^\/+/, '') })))
-      )
-      .catch(() => setCategoryLinkOptions([]));
     getWhatsAppCampaigns({ limit: 50 })
       .then(({ campaigns: list }) => {
         setExistingCampaigns(list.map(c => ({ id: c.id, name: c.name })));
@@ -480,7 +492,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
     else writeLocal(adminId, presetsBucket, next);
   };
 
-  // ─── Local draft layouts & custom version handlers ──────────────────────
+  // ─── Local custom version & approval photo handlers ─────────────────────
   const handleSaveCustomDraft = (draft: CustomVersionDraft) => {
     if (!selectedTemplate) return;
     setCustomDraft(draft);
@@ -493,31 +505,11 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
     removeLocal(adminId, `custom-version:${selectedTemplate.name}`);
   };
 
-  const handleSaveNewLayout = (draft: DraftLayout) => {
-    const exists = draftLayouts.some(d => d.id === draft.id);
-    const next = exists ? draftLayouts.map(d => (d.id === draft.id ? draft : d)) : [draft, ...draftLayouts];
-    setDraftLayouts(next);
-    writeLocal(adminId, 'draft-layouts', next);
-  };
-
-  const handleDuplicateDraftLayout = (draft: DraftLayout) => {
-    const copy: DraftLayout = {
-      ...draft,
-      id: `dl_${Date.now()}`,
-      name: `${draft.name} (copy)`,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    const next = [copy, ...draftLayouts];
-    setDraftLayouts(next);
-    writeLocal(adminId, 'draft-layouts', next);
-  };
-
-  const handleDeleteDraftLayout = (draft: DraftLayout) => {
-    const next = draftLayouts.filter(d => d.id !== draft.id);
-    setDraftLayouts(next);
-    if (next.length === 0) removeLocal(adminId, 'draft-layouts');
-    else writeLocal(adminId, 'draft-layouts', next);
+  const handleApprovalPhotoNoteChange = (note: string | undefined) => {
+    if (!selectedTemplate) return;
+    setApprovalPhotoNote(note);
+    if (note) writeLocal(adminId, `approval-photo:${selectedTemplate.name}`, note);
+    else removeLocal(adminId, `approval-photo:${selectedTemplate.name}`);
   };
 
   const goToField = (fieldId: string) => {
@@ -645,6 +637,12 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
   const estimatedCost =
     hasCostRate && audiencePreview ? audiencePreview.willReceive * costRate : null;
 
+  const defaultBrandImageUrl = useMemo(() => {
+    const bannerHttp = (banners || []).find(b => b.desktopImage && /^https?:\/\//i.test(b.desktopImage))?.desktopImage;
+    if (bannerHttp) return bannerHttp;
+    return `${STOREFRONT_ORIGIN}/allura-logo.png`;
+  }, [banners]);
+
   const previewPane = (
     <div className="space-y-2.5">
       <p className="text-[10px] uppercase font-bold text-stone-500">Message preview</p>
@@ -653,7 +651,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
       </p>
       <WhatsAppPreview
         template={selectedTemplate}
-        headerMediaUrl={headerMediaUrl}
+        headerMediaUrl={selectedTemplate?.header?.format === 'IMAGE' ? headerMediaUrl : undefined}
         headerText={headerText}
         bodyValues={bodyValues}
         buttonValues={buttonValues}
@@ -760,15 +758,6 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
                 onRefresh={() => fetchTemplates(true)}
                 isLoading={isTemplatesLoading}
                 isRefreshing={isRefreshingTemplates}
-                onOpenNewLayout={() =>
-                  setEditorState({ open: true, mode: 'new-layout', draftLayout: null })
-                }
-                draftLayouts={draftLayouts}
-                onOpenDraftLayout={draft =>
-                  setEditorState({ open: true, mode: 'new-layout', draftLayout: draft })
-                }
-                onDuplicateDraftLayout={handleDuplicateDraftLayout}
-                onDeleteDraftLayout={handleDeleteDraftLayout}
               />
             </div>
           </div>
@@ -844,6 +833,9 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
                   resetKey={`${campaignId || 'new'}-${selectedTemplate.name}`}
                   headerMediaUrl={headerMediaUrl}
                   onHeaderMediaUrlChange={setHeaderMediaUrl}
+                  defaultBrandImageUrl={defaultBrandImageUrl}
+                  approvalPhotoNote={approvalPhotoNote}
+                  onApprovalPhotoNoteChange={handleApprovalPhotoNoteChange}
                   headerText={headerText}
                   onHeaderTextChange={setHeaderText}
                   bodyValues={bodyValues}
@@ -855,6 +847,9 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
                   coupons={coupons}
                   collectionLinkOptions={collectionLinkOptions}
                   categoryLinkOptions={categoryLinkOptions}
+                  isLoadingLinks={isLoadingLinks}
+                  linksLoadError={linksLoadError}
+                  onRetryLinks={fetchLinks}
                   previousHeaderImages={previousHeaderImages}
                   fieldErrors={fieldErrors}
                   storefrontOrigin={STOREFRONT_ORIGIN}
@@ -877,9 +872,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      setEditorState({ open: true, mode: 'custom-version', draftLayout: null })
-                    }
+                    onClick={() => setEditorOpen(true)}
                     className="px-3.5 py-2 min-h-[44px] text-xs font-sans font-semibold border border-stone-200 rounded-xl text-stone-700 hover:bg-stone-50"
                   >
                     Edit message text
@@ -1040,6 +1033,11 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
         >
           {isSaving ? 'Saving…' : 'Save draft (Ctrl/Cmd+S)'}
         </button>
+        {hasCustomVersionDiff && (
+          <span className="text-[11px] text-amber-800 font-sans mr-auto">
+            This campaign will send the approved text, not your custom version.
+          </span>
+        )}
         {campaignId && canTestOrSend && (
           <button
             type="button"
@@ -1053,12 +1051,11 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
         )}
       </div>
 
-      {editorState.open && (
+      {editorOpen && selectedTemplate && (
         <TemplateLayoutEditor
-          key={`${editorState.mode}-${selectedTemplate?.name || ''}-${editorState.draftLayout?.id || 'new'}`}
-          open={editorState.open}
-          mode={editorState.mode}
-          onClose={() => setEditorState({ open: false, mode: 'custom-version', draftLayout: null })}
+          key={`custom-version-${selectedTemplate.name}`}
+          open={editorOpen}
+          onClose={() => setEditorOpen(false)}
           template={selectedTemplate}
           sampleBodyValues={bodyValues}
           sampleHeaderText={headerText}
@@ -1066,8 +1063,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
           initialCustomDraft={customDraft}
           onSaveCustomDraft={handleSaveCustomDraft}
           onResetCustomDraft={handleResetCustomDraft}
-          initialNewLayout={editorState.draftLayout}
-          onSaveNewLayout={handleSaveNewLayout}
+          approvalPhotoNote={approvalPhotoNote}
         />
       )}
 
