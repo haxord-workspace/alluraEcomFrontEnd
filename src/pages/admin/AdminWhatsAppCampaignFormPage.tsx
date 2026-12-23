@@ -356,6 +356,12 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
     return alreadyListed ? templates : [...templates, campaign.templateSnapshot];
   }, [templates, campaign]);
 
+  const defaultBrandImageUrl = useMemo(() => {
+    const bannerHttp = (banners || []).find(b => b.desktopImage && /^https?:\/\//i.test(b.desktopImage))?.desktopImage;
+    if (bannerHttp) return bannerHttp;
+    return `${STOREFRONT_ORIGIN}/allura-logo.png`;
+  }, [banners]);
+
   useEffect(() => {
     if (!isLoading) savedSnapshotRef.current = snapshotOf(buildInput());
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -636,12 +642,6 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
   const hasCostRate = rawCostRate.trim() !== '' && !Number.isNaN(costRate) && costRate >= 0;
   const estimatedCost =
     hasCostRate && audiencePreview ? audiencePreview.willReceive * costRate : null;
-
-  const defaultBrandImageUrl = useMemo(() => {
-    const bannerHttp = (banners || []).find(b => b.desktopImage && /^https?:\/\//i.test(b.desktopImage))?.desktopImage;
-    if (bannerHttp) return bannerHttp;
-    return `${STOREFRONT_ORIGIN}/allura-logo.png`;
-  }, [banners]);
 
   const previewPane = (
     <div className="space-y-2.5">
