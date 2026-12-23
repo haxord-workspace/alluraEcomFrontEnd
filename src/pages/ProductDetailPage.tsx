@@ -341,6 +341,16 @@ export const ProductDetailPage: React.FC = () => {
     .filter(p => p.id !== product.id && (p.category === product.category || p.occasion === product.occasion))
     .slice(0, 4);
 
+  const accordionData = buildProductAccordionData({
+    product,
+    policies: storeSettings?.policies,
+    storeAddress,
+  });
+  const fabricDetail = accordionData.details.find(d => d.label === 'Fabric');
+  const stitchingDetail = accordionData.details.find(d => d.label === 'Stitching');
+  const fabricValue = fabricDetail?.value?.trim() || '';
+  const stitchingValue = stitchingDetail?.value?.trim() || '';
+
   const structuredData = {
     '@context': 'https://schema.org/',
     '@type': 'Product',
@@ -491,9 +501,33 @@ export const ProductDetailPage: React.FC = () => {
               </span>
             </div>
 
-            <p className="text-xs sm:text-sm text-allura-muted font-sans leading-relaxed">
-              {product.description}
-            </p>
+            <div className="space-y-3">
+              <p className="text-xs sm:text-sm text-allura-muted font-sans leading-relaxed">
+                {product.description}
+              </p>
+
+              {/* NOTE: Fabric and Stitching are also inside the hidden Details row. If the Details row is restored, remove one of the two to avoid showing them twice. */}
+              {(fabricValue || stitchingValue) && (
+                <div className="flex flex-col gap-1.5 text-xs font-sans">
+                  {fabricValue && (
+                    <p className="font-bold text-allura-darkBrown uppercase tracking-wider break-words">
+                      FABRIC:{' '}
+                      <span className="font-normal normal-case tracking-normal text-allura-muted">
+                        {fabricValue}
+                      </span>
+                    </p>
+                  )}
+                  {stitchingValue && (
+                    <p className="font-bold text-allura-darkBrown uppercase tracking-wider break-words">
+                      STITCHING:{' '}
+                      <span className="font-normal normal-case tracking-normal text-allura-muted">
+                        {stitchingValue}
+                      </span>
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* Color Selection */}
             {product.colors.length > 0 && (
@@ -665,11 +699,7 @@ export const ProductDetailPage: React.FC = () => {
             {/* Accordions */}
             <ProductInfoAccordion
               productKey={product.id || slug || ''}
-              data={buildProductAccordionData({
-                product,
-                policies: storeSettings?.policies,
-                storeAddress,
-              })}
+              data={accordionData}
             />
           </div>
         </div>
