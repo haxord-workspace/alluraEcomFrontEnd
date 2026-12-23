@@ -11,6 +11,8 @@ export interface BoutiqueSettingsForm {
   freeShippingThreshold: string;
   standardShippingFee: string;
   expressShippingFee: string;
+  returnsPolicyText: string;
+  returnsPolicyUrl: string;
 }
 
 export type BoutiqueSettingsErrors = Partial<Record<keyof BoutiqueSettingsForm, string>>;
@@ -90,6 +92,26 @@ export const expressShippingFeeError = (value: string, standardValue: string): s
   return '';
 };
 
+/** Error message, or '' when valid (optional, max 2000, plain text only). */
+export const returnsPolicyTextError = (value: string): string => {
+  const v = (value || '').trim();
+  if (!v) return '';
+  if (v.length > 2000) return 'At most 2000 characters.';
+  if (/<[^>]+>/.test(v)) return 'Plain text only (no HTML).';
+  return '';
+};
+
+/** Error message, or '' when valid (optional, must start with "/" or "https://"). */
+export const returnsPolicyUrlError = (value: string): string => {
+  const v = (value || '').trim();
+  if (!v) return '';
+  if (/\s/.test(v)) return 'URL cannot contain spaces.';
+  if (!v.startsWith('/') && !v.startsWith('https://')) {
+    return 'Must start with "/" or "https://".';
+  }
+  return '';
+};
+
 /** Validates the whole form and returns a field -> message map (only invalid fields are present). */
 export const validateBoutiqueSettings = (form: BoutiqueSettingsForm): BoutiqueSettingsErrors => {
   const errors: BoutiqueSettingsErrors = {};
@@ -106,6 +128,8 @@ export const validateBoutiqueSettings = (form: BoutiqueSettingsForm): BoutiqueSe
   set('freeShippingThreshold', freeShippingThresholdError(form.freeShippingThreshold));
   set('standardShippingFee', standardShippingFeeError(form.standardShippingFee));
   set('expressShippingFee', expressShippingFeeError(form.expressShippingFee, form.standardShippingFee));
+  set('returnsPolicyText', returnsPolicyTextError(form.returnsPolicyText));
+  set('returnsPolicyUrl', returnsPolicyUrlError(form.returnsPolicyUrl));
 
   return errors;
 };

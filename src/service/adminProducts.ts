@@ -22,8 +22,12 @@ type ProductWriteFields = Omit<AdminProduct, 'id' | 'createdAt' | 'updatedAt' | 
 /** Create: send `supplierId` only when a supplier is chosen; never null */
 export type CreateAdminProductPayload = ProductWriteFields & { supplierId?: string };
 
-/** Update: a string sets/changes it, `null` removes it, leaving it out keeps it */
-export type UpdateAdminProductPayload = Partial<ProductWriteFields> & { supplierId?: string | null };
+/** Update: a value sets/changes it, `null` (or `[]` for arrays) removes it, leaving it out keeps it */
+export type UpdateAdminProductPayload = {
+  [K in keyof ProductWriteFields]?: K extends 'fabricDetails' | 'stitchingType' | 'productNote' | 'careInstructions' | 'returnsNote' | 'description' | 'shortDescription' | 'categoryId'
+    ? ProductWriteFields[K] | null
+    : ProductWriteFields[K];
+} & { supplierId?: string | null };
 
 /**
  * GET /admin/products — fetch all products (optionally `?supplierId=`)
