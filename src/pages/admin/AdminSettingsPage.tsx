@@ -68,6 +68,8 @@ import {
   freeShippingThresholdError,
   standardShippingFeeError,
   expressShippingFeeError,
+  returnsPolicyTextError,
+  returnsPolicyUrlError,
   type BoutiqueSettingsForm,
   type BoutiqueSettingsErrors,
 } from '../../utils/boutiqueSettingsValidation';
@@ -82,6 +84,8 @@ const EMPTY_BOUTIQUE_FORM: BoutiqueSettingsForm = {
   freeShippingThreshold: '',
   standardShippingFee: '',
   expressShippingFee: '',
+  returnsPolicyText: '',
+  returnsPolicyUrl: '',
 };
 
 const renderRoleBadge = (role: AdminStaffMember['role']) => (
@@ -121,6 +125,8 @@ const toForm = (s: SettingsResponse): BoutiqueSettingsForm => ({
     s.shipping?.standardTariff !== undefined ? String(s.shipping.standardTariff) : '',
   expressShippingFee:
     s.shipping?.expressTariff !== undefined ? String(s.shipping.expressTariff) : '',
+  returnsPolicyText: s.policies?.returnsPolicyText ?? '',
+  returnsPolicyUrl: s.policies?.returnsPolicyUrl ?? '',
 });
 
 const BACKEND_TO_FORM_FIELD: Record<string, keyof BoutiqueSettingsForm> = {
@@ -139,6 +145,8 @@ const BACKEND_TO_FORM_FIELD: Record<string, keyof BoutiqueSettingsForm> = {
   standardShippingFee: 'standardShippingFee',
   expressTariff: 'expressShippingFee',
   expressShippingFee: 'expressShippingFee',
+  returnsPolicyText: 'returnsPolicyText',
+  returnsPolicyUrl: 'returnsPolicyUrl',
 };
 
 export const AdminSettingsPage: React.FC = () => {
@@ -455,6 +463,8 @@ export const AdminSettingsPage: React.FC = () => {
     freeShippingThreshold: f => freeShippingThresholdError(f.freeShippingThreshold),
     standardShippingFee: f => standardShippingFeeError(f.standardShippingFee),
     expressShippingFee: f => expressShippingFeeError(f.expressShippingFee, f.standardShippingFee),
+    returnsPolicyText: f => returnsPolicyTextError(f.returnsPolicyText),
+    returnsPolicyUrl: f => returnsPolicyUrlError(f.returnsPolicyUrl),
   };
 
   const setBoutiqueField = (field: keyof BoutiqueSettingsForm, value: string) => {
@@ -559,6 +569,8 @@ export const AdminSettingsPage: React.FC = () => {
         freeShippingThreshold: true,
         standardShippingFee: true,
         expressShippingFee: true,
+        returnsPolicyText: true,
+        returnsPolicyUrl: true,
       });
       return;
     }
@@ -607,6 +619,14 @@ export const AdminSettingsPage: React.FC = () => {
       payload.standardTariff = Number(boutiqueForm.standardShippingFee);
     if (boutiqueForm.expressShippingFee !== boutiqueOriginal.expressShippingFee)
       payload.expressTariff = Number(boutiqueForm.expressShippingFee);
+    if (boutiqueForm.returnsPolicyText !== boutiqueOriginal.returnsPolicyText) {
+      const trimmed = boutiqueForm.returnsPolicyText.trim();
+      payload.returnsPolicyText = trimmed || null;
+    }
+    if (boutiqueForm.returnsPolicyUrl !== boutiqueOriginal.returnsPolicyUrl) {
+      const trimmed = boutiqueForm.returnsPolicyUrl.trim();
+      payload.returnsPolicyUrl = trimmed || null;
+    }
 
     setIsBoutiqueSaving(true);
     try {
@@ -979,6 +999,63 @@ export const AdminSettingsPage: React.FC = () => {
                   />
                   <BoutiqueFieldError field="expressShippingFee" />
                 </div> */}
+              </div>
+            </div>
+
+            {/* Returns Policy Card */}
+            <div className="bg-primary-50 rounded-xl border border-primary-200/80 p-4 sm:p-6 shadow-sm space-y-5">
+              <div>
+                <h2 className="font-serif text-xl text-primary-900 font-normal">Returns policy</h2>
+                <p className="text-xs text-primary-500 mt-0.5">
+                  Shown under &ldquo;Returns and damage&rdquo; on product pages when a product has no custom returns note.
+                </p>
+              </div>
+
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-primary-700 mb-1.5">
+                    Returns Policy Text
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={2000}
+                    value={boutiqueForm.returnsPolicyText}
+                    onChange={(e) => setBoutiqueField('returnsPolicyText', e.target.value)}
+                    onBlur={() => blurBoutiqueField('returnsPolicyText')}
+                    disabled={!isEditable || isBoutiqueSaving}
+                    placeholder="Plain text returns and damage policy shown on product pages..."
+                    className={`${boutiqueInputClass('returnsPolicyText')} resize-none`}
+                    aria-invalid={!!boutiqueErrors.returnsPolicyText}
+                    aria-describedby={boutiqueErrors.returnsPolicyText ? boutiqueErrorId('returnsPolicyText') : undefined}
+                  />
+                  <div className="flex justify-between mt-1">
+                    <div>
+                      <BoutiqueFieldError field="returnsPolicyText" />
+                    </div>
+                    <span className="text-[11px] text-primary-400">{boutiqueForm.returnsPolicyText.length}/2000</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-primary-700 mb-1.5">
+                    Returns Policy URL
+                  </label>
+                  <input
+                    type="text"
+                    value={boutiqueForm.returnsPolicyUrl}
+                    onChange={(e) => setBoutiqueField('returnsPolicyUrl', e.target.value)}
+                    onBlur={() => blurBoutiqueField('returnsPolicyUrl')}
+                    disabled={!isEditable || isBoutiqueSaving}
+                    placeholder="/pages/exchange-returns or https://..."
+                    className={boutiqueInputClass('returnsPolicyUrl')}
+                    aria-invalid={!!boutiqueErrors.returnsPolicyUrl}
+                    aria-describedby={boutiqueErrors.returnsPolicyUrl ? boutiqueErrorId('returnsPolicyUrl') : undefined}
+                  />
+                  <p className="text-[11px] text-primary-400 mt-1">
+                    Must start with &ldquo;/&rdquo; or &ldquo;https://&rdquo;. Leave empty to hide the link on product pages.
+                  </p>
+                  <BoutiqueFieldError field="returnsPolicyUrl" />
+                </div>
               </div>
             </div>
 

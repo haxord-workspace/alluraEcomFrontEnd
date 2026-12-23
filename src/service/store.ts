@@ -1,7 +1,49 @@
 import api from './api';
 import { colorHex, decodeColor } from '../data/colorPalette';
 import { toNumber } from '../utils/number';
-import type { Product, ProductColor, ProductVariant, Category } from '../types';
+import type {
+  Product,
+  ProductColor,
+  ProductVariant,
+  Category,
+  StitchingType,
+  CareIcon,
+  ProductAdditionalDetail,
+} from '../types';
+
+export interface RawStoreProduct {
+  id?: string;
+  _id?: string;
+  slug?: string;
+  name: string;
+  sku?: string;
+  description?: string;
+  shortDescription?: string;
+  categoryId?: { _id?: string; id?: string; name?: string; slug?: string } | string;
+  subcategoryId?: { _id?: string; id?: string; name?: string; slug?: string } | string;
+  occasion?: string;
+  averageRating?: number;
+  reviewCount?: number;
+  isBestSeller?: boolean;
+  isNewArrival?: boolean;
+  isFeatured?: boolean;
+  status?: string;
+  pricing?: { sellingPrice?: number; mrp?: number };
+  images?: { url?: string; thumbnailUrl?: string; isPrimary?: boolean }[];
+  colors?: ProductColor[];
+  sizes?: string[];
+  variants?: any[];
+  hasVariants?: boolean;
+  fabricDetails?: string;
+  stitchingType?: StitchingType;
+  additionalDetails?: ProductAdditionalDetail[];
+  productNote?: string;
+  careIcons?: CareIcon[];
+  careInstructions?: string;
+  returnsNote?: string;
+  stylingTips?: string;
+  [key: string]: any;
+}
 
 // -----------------------------------------------------------------------------
 // Storefront (public, unauthenticated) product & category endpoints
@@ -47,7 +89,7 @@ const mapStoreVariant = (raw: any): ProductVariant => {
  * `categoryMap` resolves a bare categoryId string to a name when the list endpoint
  * doesn't populate it (the detail/slug endpoints already return categoryId as an object).
  */
-export const mapStoreProduct = (raw: any, categoryMap?: Record<string, string>): Product => {
+export const mapStoreProduct = (raw: RawStoreProduct | any, categoryMap?: Record<string, string>): Product => {
   const images = Array.isArray(raw.images) ? raw.images : [];
   const primaryItem = images.find((img: any) => img?.isPrimary) || images[0];
   const primary = primaryItem?.url || FALLBACK_IMAGE;
@@ -60,6 +102,8 @@ export const mapStoreProduct = (raw: any, categoryMap?: Record<string, string>):
     (typeof raw.categoryId === 'object' && raw.categoryId?.name) ||
     (categoryIdRaw && categoryMap?.[categoryIdRaw]) ||
     '';
+  const subcategoryName =
+    typeof raw.subcategoryId === 'object' && raw.subcategoryId ? raw.subcategoryId.name : undefined;
 
   const variants: ProductVariant[] | undefined = Array.isArray(raw.variants) ? raw.variants.map(mapStoreVariant) : undefined;
 
@@ -83,6 +127,7 @@ export const mapStoreProduct = (raw: any, categoryMap?: Record<string, string>):
     originalPrice: toNumber(raw.pricing?.mrp),
     category: categoryName,
     categoryId: categoryIdRaw,
+    subcategory: subcategoryName,
     occasion: raw.occasion || '',
     rating: raw.averageRating ?? 0,
     reviewsCount: raw.reviewCount ?? 0,
@@ -100,8 +145,13 @@ export const mapStoreProduct = (raw: any, categoryMap?: Record<string, string>):
     },
     description: raw.description || '',
     shortDescription: raw.shortDescription || '',
-    fabricDetails: raw.fabricDetails || '',
-    careInstructions: raw.careInstructions || '',
+    fabricDetails: raw.fabricDetails,
+    stitchingType: raw.stitchingType,
+    additionalDetails: Array.isArray(raw.additionalDetails) ? raw.additionalDetails : undefined,
+    productNote: raw.productNote,
+    careIcons: Array.isArray(raw.careIcons) ? raw.careIcons : undefined,
+    careInstructions: raw.careInstructions,
+    returnsNote: raw.returnsNote,
     stylingTips: raw.stylingTips || '',
     sku: raw.sku || '',
     status: mapStatus(raw.status),
@@ -386,9 +436,15 @@ export interface StoreShippingSettings {
   expressTariff?: number;
 }
 
+export interface StorePolicies {
+  returnsPolicyText: string | null;
+  returnsPolicyUrl: string | null;
+}
+
 export interface StoreSettings {
   boutiqueProfile?: StoreBoutiqueProfile;
   shipping?: StoreShippingSettings;
+  policies?: StorePolicies;
 }
 
 /**

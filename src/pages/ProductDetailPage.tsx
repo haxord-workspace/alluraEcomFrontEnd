@@ -7,7 +7,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Star,
-  ChevronDown,
   Check,
   Plus,
   Minus,
@@ -33,6 +32,8 @@ import { ProductImageZoom } from '../components/product/ProductImageZoom';
 import { isDarkColor } from '../utils/colorConversion';
 import { LazyProductReviews } from '../components/reviews/LazyProductReviews';
 import { ProductRatingInline } from '../components/reviews/ProductRatingInline';
+import { ProductInfoAccordion } from '../components/product/ProductInfoAccordion';
+import { buildProductAccordionData } from '../utils/productInfo';
 
 export const ProductDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -52,6 +53,7 @@ export const ProductDetailPage: React.FC = () => {
     showToast,
     freeShippingRemaining,
     freeShippingThreshold,
+    storeSettings,
   } = useShop();
   const { address: storeAddress } = useStoreAddress();
   const { banners } = useAdmin();
@@ -73,13 +75,6 @@ export const ProductDetailPage: React.FC = () => {
   const [isBuyingNow, setIsBuyingNow] = useState(false);
   const bag = useAddToBag();
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
-
-  const [openAccordions, setOpenAccordions] = useState<{ [key: string]: boolean }>({
-    details: true,
-    fabric: false,
-    shipping: false,
-    exchange: false,
-  });
 
   useEffect(() => {
     if (!slug) return;
@@ -154,10 +149,6 @@ export const ProductDetailPage: React.FC = () => {
 
     return () => { cancelled = true; };
   }, [slug]);
-
-  const toggleAccordion = (key: string) => {
-    setOpenAccordions(prev => ({ ...prev, [key]: !prev[key] }));
-  };
 
   const currentColor = product?.colors?.[selectedColorIdx] || product?.colors?.[0];
 
@@ -477,14 +468,14 @@ export const ProductDetailPage: React.FC = () => {
               {product.name}
             </h1>
 
-            {!!product.shortDescription?.trim() && (
+            {/* {!!product.shortDescription?.trim() && (
               <div className="allura-fade-slide-up">
                 <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-sans font-semibold text-allura-goldDark bg-allura-bgSecondary/60 border border-allura-gold/30 px-3 py-1 rounded-full">
                   <Sparkles size={12} className="shrink-0" />
                   {product.shortDescription}
                 </span>
               </div>
-            )}
+            )} */}
 
             <div className="flex items-baseline gap-3 pb-3 border-b border-allura-border/60">
               <span className="font-serif text-2xl sm:text-3xl font-semibold text-allura-darkBrown">
@@ -672,86 +663,14 @@ export const ProductDetailPage: React.FC = () => {
             </div>
 
             {/* Accordions */}
-            <div className="space-y-2 pt-2">
-              <div className="border border-allura-border rounded-md overflow-hidden bg-allura-card">
-                <button
-                  onClick={() => toggleAccordion('details')}
-                  className="w-full p-3.5 text-left flex items-center justify-between text-xs font-sans font-bold text-allura-darkBrown uppercase tracking-wider hover:bg-allura-bgSecondary/40"
-                >
-                  <span>Product Details & Features</span>
-                  <ChevronDown
-                    size={14}
-                    className={`transition-transform ${openAccordions.details ? 'rotate-180' : ''}`}
-                  />
-                </button>
-                {openAccordions.details && (
-                  <div className="p-4 pt-1 text-xs text-allura-muted font-sans space-y-2 border-t border-allura-border/40">
-                    <p>{product.description}</p>
-                    {/* <p><strong>Styling Tip:</strong> {product.stylingTips}</p> */}
-                    <p><strong>SKU:</strong> {selectedVariant?.sku || product.sku}</p>
-                  </div>
-                )}
-              </div>
-
-              {/* <div className="border border-allura-border rounded-md overflow-hidden bg-allura-card">
-                <button
-                  onClick={() => toggleAccordion('fabric')}
-                  className="w-full p-3.5 text-left flex items-center justify-between text-xs font-sans font-bold text-allura-darkBrown uppercase tracking-wider hover:bg-allura-bgSecondary/40"
-                >
-                  <span>Fabric & Care Instructions</span>
-                  <ChevronDown
-                    size={14}
-                    className={`transition-transform ${openAccordions.fabric ? 'rotate-180' : ''}`}
-                  />
-                </button>
-                {openAccordions.fabric && (
-                  <div className="p-4 pt-1 text-xs text-allura-muted font-sans space-y-2 border-t border-allura-border/40">
-                    <p><strong>Fabric:</strong> {product.fabricDetails}</p>
-                    <p><strong>Care:</strong> {product.careInstructions}</p>
-                  </div>
-                )}
-              </div> */}
-
-              <div className="border border-allura-border rounded-md overflow-hidden bg-allura-card">
-                <button
-                  onClick={() => toggleAccordion('shipping')}
-                  className="w-full p-3.5 text-left flex items-center justify-between text-xs font-sans font-bold text-allura-darkBrown uppercase tracking-wider hover:bg-allura-bgSecondary/40"
-                >
-                  <span>Shipping & Kerala Local Delivery</span>
-                  <ChevronDown
-                    size={14}
-                    className={`transition-transform ${openAccordions.shipping ? 'rotate-180' : ''}`}
-                  />
-                </button>
-                {openAccordions.shipping && (
-                  <div className="p-4 pt-1 text-xs text-allura-muted font-sans space-y-1.5 border-t border-allura-border/40">
-                    <p>• Fast delivery across Malappuram & Kerala in 2-3 business days.</p>
-                    <p>• All India courier express delivery in 4-6 business days.</p>
-                    <p>• In-store pickup available at Allura Boutique{storeAddress ? `, ${storeAddress}` : ''}.</p>
-                  </div>
-                )}
-              </div>
-
-              <div className="border border-allura-border rounded-md overflow-hidden bg-allura-card">
-                <button
-                  onClick={() => toggleAccordion('exchange')}
-                  className="w-full p-3.5 text-left flex items-center justify-between text-xs font-sans font-bold text-allura-darkBrown uppercase tracking-wider hover:bg-allura-bgSecondary/40"
-                >
-                  <span>Exchange Guidelines</span>
-                  <ChevronDown
-                    size={14}
-                    className={`transition-transform ${openAccordions.exchange ? 'rotate-180' : ''}`}
-                  />
-                </button>
-                {openAccordions.exchange && (
-                  <div className="p-4 pt-1 text-xs text-allura-muted font-sans space-y-1.5 border-t border-allura-border/40">
-                    <p>• 7-day hassle-free exchange for size or alternative designs (no returns).</p>
-                    <p>• Product tags and original boutique invoice must be intact.</p>
-                    <p>• WhatsApp us directly at +91 9037991774 to initiate an exchange.</p>
-                  </div>
-                )}
-              </div>
-            </div>
+            <ProductInfoAccordion
+              productKey={product.id || slug || ''}
+              data={buildProductAccordionData({
+                product,
+                policies: storeSettings?.policies,
+                storeAddress,
+              })}
+            />
           </div>
         </div>
 
