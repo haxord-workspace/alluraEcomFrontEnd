@@ -41,8 +41,14 @@ import { deleteImage } from '../../service/uploadService';
 import type { VariantRow } from '../../components/admin/ProductVariantsEditor';
 import { useShop } from '../../context/ShopContext';
 import { getDashboardProducts, type ProductAnalyticsResponse } from '../../service/adminDashboard';
-import type { AdminProduct, AdminProductVariant } from '../../types';
-import { getBackendErrorMessage } from '../../utils/apiResponse';
+import type { AdminProduct, AdminProductVariant, CareIcon, ProductAdditionalDetail, StitchingType } from '../../types';
+import { getBackendErrorMessage, getBackendFieldErrors } from '../../utils/apiResponse';
+import { CareLineIcon } from '../../components/product/ProductInfoAccordion';
+import {
+  ENABLED_CARE_SYMBOLS,
+  MAX_CARE_ICONS,
+  buildCareInstructionsFromIcons,
+} from '../../utils/productInfo';
 import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { SupplierSelect } from '../../components/admin/suppliers/SupplierSelect';
 import { SupplierStatusBadge } from '../../components/admin/suppliers/SupplierStatusBadge';
@@ -64,13 +70,22 @@ const withSupplierRef = (saved: AdminProduct, chosen: ProductSupplierRef | null)
   return { ...saved, supplierId: chosen };
 };
 
-// Default form state
+const SUGGESTED_DETAIL_LABELS = ['Work', 'Fit', 'Neck', 'Sleeve', 'Length', 'Lining', 'Dupatta'];
+
+// Default form state (functional defaults only — no made-up sample data)
 const EMPTY_FORM = {
   name: '',
   sku: '',
   description: '',
   shortDescription: '',
   categoryId: '',
+  fabricDetails: '',
+  stitchingType: '' as '' | StitchingType,
+  additionalDetails: [] as ProductAdditionalDetail[],
+  productNote: '',
+  careIcons: [] as CareIcon[],
+  careInstructions: '',
+  returnsNote: '',
   pricing: { mrp: 0, sellingPrice: 0, currency: 'INR' } as { mrp: number; sellingPrice: number; costPrice?: number; currency: string },
   status: 'ACTIVE' as AdminProduct['status'],
   images: [] as { url: string; isPrimary?: boolean }[],
@@ -158,7 +173,8 @@ const getStatusSelectStyle = (status: string) => {
 
 export const AdminProductsPage: React.FC = () => {
   const { can } = usePermissions();
-  const { showToast } = useShop();
+  const { showToast, storeSettings } = useShop();
+  const storeReturnsPolicy = storeSettings?.policies?.returnsPolicyText?.trim() || '';
   const canCreate = can('products_catalog', 'create');
   const canEdit = can('products_catalog', 'edit');
   const canDelete = can('products_catalog', 'delete');
@@ -193,7 +209,9 @@ export const AdminProductsPage: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formData, setFormData] = useState(EMPTY_FORM);
+  const editingProductRef = useRef<AdminProduct | null>(null);
   // Snapshot of the variants as loaded, to work out what to create / update / delete on save
   const [originalVariants, setOriginalVariants] = useState<Record<string, string>>({});
   const [isLoadingVariants, setIsLoadingVariants] = useState(false);
@@ -370,7 +388,9 @@ export const AdminProductsPage: React.FC = () => {
   // ── Open add / edit ────────────────────────────────────────────────────────
   const handleOpenAdd = () => {
     setEditingId(null);
+    editingProductRef.current = null;
     setFormError(null);
+    setFieldErrors({});
     setFormData(EMPTY_FORM);
     setOriginalVariants({});
     setSupplierId('');
@@ -384,13 +404,24 @@ export const AdminProductsPage: React.FC = () => {
 
   const handleOpenEdit = (product: AdminProduct) => {
     setEditingId(product.id);
+    editingProductRef.current = product;
     setFormError(null);
+    setFieldErrors({});
     const initialFormData = {
       name: product.name,
       sku: product.sku,
       description: product.description || '',
       shortDescription: product.shortDescription || '',
       categoryId: product.categoryId || '',
+      fabricDetails: product.fabricDetails || '',
+      stitchingType: (product.stitchingType || '') as '' | StitchingType,
+      additionalDetails: Array.isArray(product.additionalDetails)
+        ? product.additionalDetails.map(d => ({ label: d.label || '', value: d.value || '' }))
+        : [],
+      productNote: product.productNote || '',
+      careIcons: Array.isArray(product.careIcons) ? [...product.careIcons] : [],
+      careInstructions: product.careInstructions || '',
+      returnsNote: product.returnsNote || '',
       pricing: {
         mrp: product.pricing.mrp,
         sellingPrice: product.pricing.sellingPrice,
@@ -519,6 +550,7 @@ export const AdminProductsPage: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    setFieldErrors({});
     setSupplierError(null);
 
     if (formData.pricing.sellingPrice > formData.pricing.mrp) {
@@ -528,20 +560,104 @@ export const AdminProductsPage: React.FC = () => {
       return;
     }
 
+    // Validate additionalDetails: drop completely empty rows; block half-filled rows.
+    const nextRowErrors: Record<string, string> = {};
+    const cleanedAdditionalDetails: ProductAdditionalDetail[] = [];
+    formData.additionalDetails.forEach((row, idx) => {
+      const label = row.label.trim();
+      const value = row.value.trim();
+      if (!label && !value) return;
+      if (!label) {
+        nextRowErrors[`additionalDetails.${idx}.label`] = 'Label is required';
+        return;
+      }
+      if (!value) {
+        nextRowErrors[`additionalDetails.${idx}.value`] = 'Value is required';
+        return;
+      }
+      cleanedAdditionalDetails.push({ label, value });
+    });
+
+    if (Object.keys(nextRowErrors).length > 0) {
+      setFieldErrors(nextRowErrors);
+      const msg = 'Please fill both Label and Value for every detail row, or remove incomplete rows.';
+      setFormError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
     setIsSaving(true);
     try {
-      const { variants, ...productPayload } = formData;
+      const {
+        variants,
+        shortDescription: _hiddenShortDesc,
+        fabricDetails,
+        stitchingType,
+        additionalDetails: _rawDetails,
+        productNote,
+        careIcons,
+        careInstructions,
+        returnsNote,
+        pricing,
+        ...basePayload
+      } = formData;
       const supplierRef = supplierId ? chosenSupplier : null;
+
+      const trimmedFabric = fabricDetails.trim();
+      const trimmedNote = productNote.trim();
+      const trimmedCare = careInstructions.trim();
+      const trimmedReturns = returnsNote.trim();
 
       let saved: AdminProduct;
       if (editingId) {
-        // Edit: a changed supplier is sent as its id, a removed one as null; unchanged → left out
+        const orig = editingProductRef.current;
         const supplierChanged = supplierId !== (originalSupplier?._id ?? '');
-        saved = await updateAdminProduct(editingId, {
-          ...productPayload,
+
+        const pricingPayload: { mrp: number; sellingPrice: number; costPrice?: number | null; currency: string } = {
+          mrp: pricing.mrp,
+          sellingPrice: pricing.sellingPrice,
+          currency: pricing.currency,
+        };
+        if (pricing.costPrice !== undefined) {
+          pricingPayload.costPrice = pricing.costPrice;
+        } else if (orig?.pricing?.costPrice != null) {
+          pricingPayload.costPrice = null;
+        }
+
+        const editPatch: Record<string, any> = {
+          ...basePayload,
+          pricing: pricingPayload,
           ...(supplierChanged ? { supplierId: supplierId || null } : {}),
-        });
+        };
+
+        // Only send new product fields when changed vs loaded product; emptied values send null / []
+        if (trimmedFabric !== (orig?.fabricDetails || '')) {
+          editPatch.fabricDetails = trimmedFabric || null;
+        }
+        if ((stitchingType || '') !== (orig?.stitchingType || '')) {
+          editPatch.stitchingType = stitchingType || null;
+        }
+        if (trimmedNote !== (orig?.productNote || '')) {
+          editPatch.productNote = trimmedNote || null;
+        }
+        if (trimmedCare !== (orig?.careInstructions || '')) {
+          editPatch.careInstructions = trimmedCare || null;
+        }
+        if (trimmedReturns !== (orig?.returnsNote || '')) {
+          editPatch.returnsNote = trimmedReturns || null;
+        }
+        const origCareIcons = Array.isArray(orig?.careIcons) ? orig.careIcons : [];
+        if (JSON.stringify(careIcons) !== JSON.stringify(origCareIcons)) {
+          editPatch.careIcons = careIcons;
+        }
+        const origDetails = Array.isArray(orig?.additionalDetails) ? orig.additionalDetails : [];
+        if (JSON.stringify(cleanedAdditionalDetails) !== JSON.stringify(origDetails)) {
+          editPatch.additionalDetails = cleanedAdditionalDetails;
+        }
+
+        saved = await updateAdminProduct(editingId, editPatch);
         saved = withSupplierRef(saved, supplierRef);
+        editingProductRef.current = saved;
         if (formData.status) {
           try {
             const statusUpdated = await updateAdminProductStatus(editingId, formData.status);
@@ -552,9 +668,23 @@ export const AdminProductsPage: React.FC = () => {
         }
         setProducts(products.map(p => (p.id === editingId ? saved : p)));
       } else {
-        // Create: send supplierId only when one is picked; never null
+        const pricingPayload: { mrp: number; sellingPrice: number; costPrice?: number; currency: string } = {
+          mrp: pricing.mrp,
+          sellingPrice: pricing.sellingPrice,
+          currency: pricing.currency,
+          ...(pricing.costPrice !== undefined ? { costPrice: pricing.costPrice } : {}),
+        };
+
         saved = await createAdminProduct({
-          ...productPayload,
+          ...basePayload,
+          pricing: pricingPayload,
+          ...(trimmedFabric ? { fabricDetails: trimmedFabric } : {}),
+          ...(stitchingType ? { stitchingType } : {}),
+          ...(cleanedAdditionalDetails.length > 0 ? { additionalDetails: cleanedAdditionalDetails } : {}),
+          ...(trimmedNote ? { productNote: trimmedNote } : {}),
+          ...(careIcons.length > 0 ? { careIcons } : {}),
+          ...(trimmedCare ? { careInstructions: trimmedCare } : {}),
+          ...(trimmedReturns ? { returnsNote: trimmedReturns } : {}),
           ...(supplierId ? { supplierId } : {}),
         });
         saved = withSupplierRef(saved, supplierRef);
@@ -596,6 +726,10 @@ export const AdminProductsPage: React.FC = () => {
         setSupplierReloadToken(t => t + 1);
         showToast(supplierMsg, 'error');
         return;
+      }
+      const backendFields = getBackendFieldErrors(err);
+      if (Object.keys(backendFields).length > 0) {
+        setFieldErrors(backendFields);
       }
       const errText = getBackendErrorMessage(err, 'Failed to save product');
       setFormError(errText);
@@ -1088,6 +1222,7 @@ export const AdminProductsPage: React.FC = () => {
               </div>
             </div>
 
+            {/* HIDDEN: short description not used. Restore this block to bring it back.
             <div>
               <label className="block text-[10px] uppercase font-bold text-stone-500 mb-1">Short Description</label>
               <input
@@ -1096,6 +1231,7 @@ export const AdminProductsPage: React.FC = () => {
                 className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800"
               />
             </div>
+            */}
 
             <div>
               <label className="block text-[10px] uppercase font-bold text-stone-500 mb-1">Description</label>
@@ -1213,6 +1349,322 @@ export const AdminProductsPage: React.FC = () => {
                   Selling Price cannot be greater than MRP.
                 </p>
               )}
+            </div>
+
+            {/* Product Details & Care */}
+            <div className="pt-2 border-t border-stone-100 space-y-4">
+              <p className="text-[10px] uppercase font-bold text-stone-500">Product Details &amp; Care</p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] uppercase font-bold text-stone-500 mb-1">Fabric</label>
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={formData.fabricDetails}
+                    onChange={e => setFormData({ ...formData, fabricDetails: e.target.value })}
+                    placeholder="e.g. Pure Chanderi Silk"
+                    className={`w-full p-2.5 bg-stone-50 border rounded-xl focus:outline-none focus:border-stone-800 ${
+                      fieldErrors.fabricDetails ? 'border-red-400' : 'border-stone-200'
+                    }`}
+                  />
+                  <div className="flex justify-between mt-1 text-[10px]">
+                    <span className="text-red-600">{fieldErrors.fabricDetails || ''}</span>
+                    <span className="text-stone-400">{formData.fabricDetails.length}/500</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] uppercase font-bold text-stone-500 mb-1">Stitching</label>
+                  <select
+                    value={formData.stitchingType}
+                    onChange={e => setFormData({ ...formData, stitchingType: e.target.value as '' | StitchingType })}
+                    className={`w-full p-2.5 bg-stone-50 border rounded-xl focus:outline-none focus:border-stone-800 ${
+                      fieldErrors.stitchingType ? 'border-red-400' : 'border-stone-200'
+                    }`}
+                  >
+                    <option value="">Not set</option>
+                    <option value="STITCHED">Stitched</option>
+                    <option value="SEMI_STITCHED">Semi-stitched</option>
+                    <option value="UNSTITCHED">Unstitched</option>
+                  </select>
+                  {fieldErrors.stitchingType && (
+                    <p className="text-[10px] text-red-600 mt-1">{fieldErrors.stitchingType}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* More details (additionalDetails) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-[10px] uppercase font-bold text-stone-500">
+                    More details <span className="normal-case font-normal text-stone-400">({formData.additionalDetails.length}/20)</span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={formData.additionalDetails.length >= 20}
+                    onClick={() =>
+                      setFormData(prev => ({
+                        ...prev,
+                        additionalDetails: [...prev.additionalDetails, { label: '', value: '' }],
+                      }))
+                    }
+                    className="px-2.5 py-1 text-[11px] font-semibold border border-stone-200 rounded-lg text-stone-700 hover:bg-stone-50 disabled:opacity-40"
+                  >
+                    + Add row
+                  </button>
+                </div>
+                <datalist id="allura-detail-labels">
+                  {SUGGESTED_DETAIL_LABELS.map(lbl => (
+                    <option key={lbl} value={lbl} />
+                  ))}
+                </datalist>
+                {formData.additionalDetails.map((row, idx) => {
+                  const labelErr = fieldErrors[`additionalDetails.${idx}.label`];
+                  const valueErr = fieldErrors[`additionalDetails.${idx}.value`];
+                  return (
+                    <div key={idx} className="space-y-1">
+                      <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-start">
+                        <input
+                          type="text"
+                          list="allura-detail-labels"
+                          maxLength={40}
+                          value={row.label}
+                          onChange={e => {
+                            const next = [...formData.additionalDetails];
+                            next[idx] = { ...next[idx], label: e.target.value };
+                            setFormData({ ...formData, additionalDetails: next });
+                          }}
+                          placeholder="Label (e.g. Fit)"
+                          className={`w-full p-2 bg-stone-50 border rounded-xl focus:outline-none focus:border-stone-800 ${
+                            labelErr ? 'border-red-400' : 'border-stone-200'
+                          }`}
+                        />
+                        <input
+                          type="text"
+                          maxLength={200}
+                          value={row.value}
+                          onChange={e => {
+                            const next = [...formData.additionalDetails];
+                            next[idx] = { ...next[idx], value: e.target.value };
+                            setFormData({ ...formData, additionalDetails: next });
+                          }}
+                          placeholder="Value (e.g. Flared)"
+                          className={`w-full p-2 bg-stone-50 border rounded-xl focus:outline-none focus:border-stone-800 ${
+                            valueErr ? 'border-red-400' : 'border-stone-200'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData(prev => ({
+                              ...prev,
+                              additionalDetails: prev.additionalDetails.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          aria-label={`Remove detail row ${idx + 1}`}
+                          className="p-2 text-stone-400 hover:text-red-600 rounded-lg"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                      {(labelErr || valueErr) && (
+                        <div className="grid grid-cols-[1fr_1fr_auto] gap-2 text-[10px] text-red-600">
+                          <span>{labelErr || ''}</span>
+                          <span>{valueErr || ''}</span>
+                          <span />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {fieldErrors.additionalDetails && (
+                  <p className="text-[10px] text-red-600">{fieldErrors.additionalDetails}</p>
+                )}
+              </div>
+
+              {/* Product note */}
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-stone-500 mb-1">Product note</label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={formData.productNote}
+                  onChange={e => setFormData({ ...formData, productNote: e.target.value })}
+                  placeholder="Actual product colour may vary slightly due to lighting."
+                  className={`w-full p-2.5 bg-stone-50 border rounded-xl focus:outline-none focus:border-stone-800 resize-none ${
+                    fieldErrors.productNote ? 'border-red-400' : 'border-stone-200'
+                  }`}
+                />
+                <div className="flex justify-between mt-1 text-[10px]">
+                  <span className="text-red-600">{fieldErrors.productNote || ''}</span>
+                  <span className="text-stone-400">{formData.productNote.length}/500</span>
+                </div>
+              </div>
+
+              {/* Care symbols */}
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-stone-500 mb-1.5">Care symbols</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {ENABLED_CARE_SYMBOLS.map(sym => {
+                    const checked = formData.careIcons.includes(sym.code);
+                    const atLimit = !checked && formData.careIcons.length >= MAX_CARE_ICONS;
+                    return (
+                      <label
+                        key={sym.code}
+                        className={`flex items-center gap-2.5 p-2 rounded-xl border border-stone-200 bg-stone-50/70 ${
+                          atLimit ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-stone-100/70'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={atLimit}
+                          onChange={e => {
+                            const next = e.target.checked
+                              ? Array.from(new Set([...formData.careIcons, sym.code])).slice(0, MAX_CARE_ICONS)
+                              : formData.careIcons.filter(c => c !== sym.code);
+                            setFormData({ ...formData, careIcons: next });
+                          }}
+                          className="w-4 h-4 accent-[#561C08] rounded"
+                        />
+                        <CareLineIcon code={sym.code} />
+                        <span className="text-xs text-stone-700">{sym.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {(fieldErrors.careIcons ||
+                  Object.entries(fieldErrors)
+                    .filter(([k]) => k.startsWith('careIcons.'))
+                    .map(([, v]) => v)
+                    .join(', ')) && (
+                  <p className="text-[10px] text-red-600 mt-1">
+                    {fieldErrors.careIcons ||
+                      Object.entries(fieldErrors)
+                        .filter(([k]) => k.startsWith('careIcons.'))
+                        .map(([, v]) => v)
+                        .join(', ')}
+                  </p>
+                )}
+              </div>
+
+              {/* Care instructions */}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-[10px] uppercase font-bold text-stone-500">Care instructions</label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-label="Auto-fill care instructions"
+                      disabled={formData.careIcons.length === 0}
+                      title={
+                        formData.careIcons.length === 0
+                          ? 'Select care symbols first'
+                          : 'Generate care instructions from selected symbols'
+                      }
+                      onClick={() => {
+                        const generated = buildCareInstructionsFromIcons(formData.careIcons);
+                        if (!generated) return;
+                        if (formData.careInstructions.trim() && !window.confirm('Replace the current text?')) {
+                          return;
+                        }
+                        setFormData({ ...formData, careInstructions: generated });
+                      }}
+                      className="px-2 py-0.5 text-[11px] font-semibold border border-stone-200 rounded-lg text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Auto-fill
+                    </button>
+                    {formData.careInstructions.length > 0 && (
+                      <button
+                        type="button"
+                        aria-label="Clear care instructions"
+                        title="Clear care instructions"
+                        onClick={() => setFormData({ ...formData, careInstructions: '' })}
+                        className="p-0.5 text-stone-400 hover:text-red-600 rounded"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <textarea
+                  rows={2}
+                  value={formData.careInstructions}
+                  onChange={e => setFormData({ ...formData, careInstructions: e.target.value })}
+                  className={`w-full p-2.5 bg-stone-50 border rounded-xl focus:outline-none focus:border-stone-800 resize-none ${
+                    fieldErrors.careInstructions || formData.careInstructions.length > 1000
+                      ? 'border-red-400'
+                      : 'border-stone-200'
+                  }`}
+                />
+                <div className="flex justify-between mt-1 text-[10px]">
+                  <span className="text-red-600">{fieldErrors.careInstructions || ''}</span>
+                  <span className={formData.careInstructions.length > 1000 ? 'text-red-600 font-semibold' : 'text-stone-400'}>
+                    {formData.careInstructions.length}/1000
+                  </span>
+                </div>
+              </div>
+
+              {/* Returns note */}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-[10px] uppercase font-bold text-stone-500">Returns note</label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-label="Auto-fill returns note"
+                      disabled={!storeReturnsPolicy}
+                      title={
+                        !storeReturnsPolicy
+                          ? 'Set the store returns policy in Settings first'
+                          : 'Fill with store returns policy'
+                      }
+                      onClick={() => {
+                        if (!storeReturnsPolicy) return;
+                        if (formData.returnsNote.trim() && !window.confirm('Replace the current text?')) {
+                          return;
+                        }
+                        setFormData({ ...formData, returnsNote: storeReturnsPolicy });
+                      }}
+                      className="px-2 py-0.5 text-[11px] font-semibold border border-stone-200 rounded-lg text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Auto-fill
+                    </button>
+                    {formData.returnsNote.length > 0 && (
+                      <button
+                        type="button"
+                        aria-label="Clear returns note"
+                        title="Clear returns note"
+                        onClick={() => setFormData({ ...formData, returnsNote: '' })}
+                        className="p-0.5 text-stone-400 hover:text-red-600 rounded"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <textarea
+                  rows={2}
+                  value={formData.returnsNote}
+                  onChange={e => setFormData({ ...formData, returnsNote: e.target.value })}
+                  className={`w-full p-2.5 bg-stone-50 border rounded-xl focus:outline-none focus:border-stone-800 resize-none ${
+                    fieldErrors.returnsNote || formData.returnsNote.length > 500
+                      ? 'border-red-400'
+                      : 'border-stone-200'
+                  }`}
+                />
+                <div className="flex justify-between mt-1 text-[10px]">
+                  <span className="text-red-600">
+                    {fieldErrors.returnsNote || (
+                      <span className="text-stone-400">Leave empty to use the store&apos;s returns policy.</span>
+                    )}
+                  </span>
+                  <span className={formData.returnsNote.length > 500 ? 'text-red-600 font-semibold' : 'text-stone-400'}>
+                    {formData.returnsNote.length}/500
+                  </span>
+                </div>
+              </div>
             </div>
 
             {/* Images: main + gallery */}

@@ -46,9 +46,15 @@ export interface ShippingTariffs {
   expressTariff: number;
 }
 
+export interface StorePolicies {
+  returnsPolicyText: string | null;
+  returnsPolicyUrl: string | null;
+}
+
 export interface SettingsResponse {
   boutiqueProfile: BoutiqueProfile;
   shipping: ShippingTariffs;
+  policies?: StorePolicies;
 }
 
 export interface UpdateBoutiqueProfileRequest {
@@ -63,6 +69,8 @@ export interface UpdateBoutiqueProfileRequest {
   freeShippingMinOrder?: number;
   standardTariff?: number;
   expressTariff?: number;
+  returnsPolicyText?: string | null;
+  returnsPolicyUrl?: string | null;
   /**
    * Replaces the saved dispatch address entirely (never merged) — always send the whole
    * object. Send `null` to clear it.

@@ -64,6 +64,13 @@ export interface AdminProduct {
   description?: string;
   shortDescription?: string;
   categoryId?: string;
+  fabricDetails?: string;
+  stitchingType?: StitchingType;
+  additionalDetails?: ProductAdditionalDetail[];
+  productNote?: string;
+  careIcons?: CareIcon[];
+  careInstructions?: string;
+  returnsNote?: string;
   pricing: {
     mrp: number;
     sellingPrice: number;
@@ -119,6 +126,32 @@ export interface ProductSEO {
   structuredData?: string;
 }
 
+export type StitchingType = 'STITCHED' | 'SEMI_STITCHED' | 'UNSTITCHED';
+
+export type CareIcon =
+  | 'HAND_WASH'
+  | 'MACHINE_WASH'
+  | 'DRY_CLEAN'
+  | 'IRON_LOW_HEAT'
+  | 'DO_NOT_BLEACH'
+  | 'DRY_IN_SHADE'
+  | 'DO_NOT_TUMBLE_DRY'
+  | 'WASH_COLD'
+  | 'GENTLE_WASH'
+  | 'WASH_SEPARATELY'
+  | 'WASH_INSIDE_OUT'
+  | 'DO_NOT_WRING'
+  | 'DRY_FLAT'
+  | 'DO_NOT_IRON'
+  | 'IRON_MEDIUM_HEAT'
+  | 'IRON_REVERSE_SIDE'
+  | 'DO_NOT_DRY_CLEAN';
+
+export interface ProductAdditionalDetail {
+  label: string;
+  value: string;
+}
+
 export interface Product {
   id: string;
   slug: string;
@@ -157,8 +190,13 @@ export interface Product {
   };
   description: string;
   shortDescription?: string;
-  fabricDetails: string;
-  careInstructions: string;
+  fabricDetails?: string;
+  stitchingType?: StitchingType;
+  additionalDetails?: ProductAdditionalDetail[];
+  productNote?: string;
+  careIcons?: CareIcon[];
+  careInstructions?: string;
+  returnsNote?: string;
   stylingTips: string;
   sku: string;
   barcode?: string;
