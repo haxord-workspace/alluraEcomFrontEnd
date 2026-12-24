@@ -501,7 +501,7 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
     <div className="space-y-5">
       {/* Header image (IMAGE header layouts) */}
       {headerFormat === 'IMAGE' && (
-        <WhatsAppSectionBoundary section="header image uploader">
+        <WhatsAppSectionBoundary section="Photo upload">
         <div id="wa-field-header-image" className="space-y-2">
           <label className="block text-[10px] uppercase font-bold text-stone-500">Header image *</label>
           <p className="text-[11px] text-allura-muted">
@@ -831,7 +831,7 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
                   <label htmlFor={`wa-field-button-${button.index}`} className="block text-[11px] text-stone-500 mb-1">
                     Link ending ({prefix}…)
                   </label>
-                  <WhatsAppSectionBoundary section="link picker">
+                  <WhatsAppSectionBoundary section="Link picker">
                   <LinkEndingPicker
                     id={`wa-field-button-${button.index}`}
                     value={getButtonValue(button.index)}

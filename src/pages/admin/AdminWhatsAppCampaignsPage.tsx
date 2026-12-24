@@ -285,7 +285,6 @@ export const AdminWhatsAppCampaignsPage: React.FC = () => {
       .then(setStatus)
       .catch(err => {
         if (!isNotDeployed(err)) {
-          console.warn('Failed to load WhatsApp status:', err);
           setStatusError(true);
         }
       })
@@ -428,7 +427,7 @@ export const AdminWhatsAppCampaignsPage: React.FC = () => {
           <button
             onClick={() => navigate('/admin/whatsapp-campaigns/new')}
             disabled={sendDisabled}
-            title={sendDisabled ? notSetUpReason(status) || 'WhatsApp campaigns are not set up on the server.' : undefined}
+            title={sendDisabled ? notSetUpReason(status) || "WhatsApp isn't set up for this store yet. Please contact support." : undefined}
             className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] bg-[#561C08] hover:bg-[#561C08]/90 text-white rounded-xl text-xs font-sans font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50"
           >
             <Plus size={14} />
@@ -440,7 +439,7 @@ export const AdminWhatsAppCampaignsPage: React.FC = () => {
       <WhatsAppStatusBar status={status} isLoading={isStatusLoading} hasError={statusError} onRetry={fetchStatus} />
       {sendDisabled && canCreate && (
         <p className="text-[11px] font-sans text-rose-600 -mt-2">
-          {notSetUpReason(status) || 'WhatsApp campaigns are not set up on the server.'} New campaigns are disabled until this is fixed.
+          {notSetUpReason(status) || "WhatsApp isn't set up for this store yet. Please contact support."} New campaigns are disabled until this is ready.
         </p>
       )}
 
@@ -507,12 +506,13 @@ export const AdminWhatsAppCampaignsPage: React.FC = () => {
             <div className="p-12 text-center">
               <MessageCircleOff size={28} className="mx-auto mb-3 text-stone-300" />
               <p className="text-sm font-sans text-stone-600 font-semibold">WhatsApp Campaigns isn't live yet</p>
-              <p className="text-xs font-sans text-stone-400 mt-1">The backend for this module hasn't been deployed here. Check back soon.</p>
+              <p className="text-xs font-sans text-stone-400 mt-1">WhatsApp campaigns aren&apos;t available yet. Check back soon.</p>
             </div>
           ) : isLoading ? (
-            <div className="p-12 text-center">
-              <div className="w-6 h-6 border-2 border-stone-900 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-              <p className="text-xs font-sans text-stone-500">Loading campaigns…</p>
+            <div className="p-4 space-y-3" aria-busy="true" aria-label="Loading campaigns">
+              {[0, 1, 2, 3].map(i => (
+                <div key={i} className="h-14 bg-stone-100 rounded-xl animate-pulse" />
+              ))}
             </div>
           ) : error ? (
             <div className="p-12 text-center">

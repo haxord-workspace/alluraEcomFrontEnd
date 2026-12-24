@@ -33,8 +33,9 @@ const ERROR_CODE_MESSAGES: Record<string, string> = {
 
 const reasonFor = (recipient: WhatsAppRecipient): string => {
   const code = recipient.errorCode != null ? String(recipient.errorCode) : '';
-  if (code && ERROR_CODE_MESSAGES[code]) return ERROR_CODE_MESSAGES[code];
-  return recipient.reason || (code ? `Error ${code}` : '—');
+  if (code && ERROR_CODE_MESSAGES[code]) return `WhatsApp couldn't deliver this message. ${ERROR_CODE_MESSAGES[code]}`;
+  if (recipient.reason) return `WhatsApp couldn't deliver this message. ${recipient.reason}`;
+  return code ? "WhatsApp couldn't deliver this message." : '—';
 };
 
 /** Masks all but the country code and last 2 digits, for display only — copy still uses the real number. */

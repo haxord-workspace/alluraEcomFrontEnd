@@ -75,12 +75,23 @@ export const whatsappCampaignDisplayMessage = (error: any, fallback: string): st
     return 'This campaign no longer exists.';
   }
   if (code === 'WHATSAPP_MARKETING_DISABLED' || code === 'WHATSAPP_NOT_CONFIGURED') {
-    return whatsappCampaignErrorMessage(error, 'WhatsApp campaigns are turned off on the server.');
+    return "WhatsApp isn't set up for this store yet. Please contact support.";
+  }
+  if (code === 'WHATSAPP_SEND_FAILED') {
+    return "Couldn't send this message right now. Please try again.";
+  }
+  if (code === 'VALIDATION_ERROR') {
+    return 'Please check the highlighted fields and try again.';
   }
   if (code === 'EMPTY_AUDIENCE') {
     return 'No customers can receive this yet.';
   }
-  return whatsappCampaignErrorMessage(error, fallback);
+  const message = whatsappCampaignErrorMessage(error, fallback);
+  // Avoid leaking raw API error codes or HTTP numbers to admins.
+  if (/\b(VALIDATION_ERROR|WHATSAPP_[A-Z_]+|HTTP\s*\d{3}|\bstatus code \d{3})\b/i.test(message)) {
+    return fallback;
+  }
+  return message;
 };
 
 /** "2026-12-07T00:00:00.000Z" -> "2026-12-07"; already-short values pass through unchanged. */
