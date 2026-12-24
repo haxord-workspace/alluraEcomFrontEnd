@@ -116,7 +116,11 @@ export const TestSendDialog: React.FC<TestSendDialogProps> = ({ open, onClose, c
 
     setIsSending(false);
     if (successCount === phones.length) {
-      onSuccess(phones.length > 1 ? `${successCount} test messages sent. Check WhatsApp.` : 'Test sent. Check WhatsApp.');
+      onSuccess(
+        phones.length > 1
+          ? `${successCount} test messages sent. Check WhatsApp.`
+          : 'Test sent. Check WhatsApp.'
+      );
     } else if (successCount > 0) {
       onSuccess(`${successCount}/${phones.length} test messages sent — see results below.`);
     }

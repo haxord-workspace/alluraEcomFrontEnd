@@ -1,12 +1,15 @@
-import React, { useMemo, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, RefreshCw } from 'lucide-react';
 import { Modal } from '../../common/Modal';
 import {
+  getWhatsAppStatus,
+  previewWhatsAppAudience,
   sendWhatsAppCampaign,
   whatsappCampaignDisplayMessage,
   whatsappCampaignErrorCode,
+  whatsappCampaignErrorMessage,
 } from '../../../service/whatsappCampaigns';
-import type { WhatsAppCampaign } from '../../../types/whatsappCampaign';
+import type { WhatsAppAudiencePreview, WhatsAppCampaign } from '../../../types/whatsappCampaign';
 import { useAdmin } from '../../../context/AdminContext';
 import { readLocal } from '../../../utils/whatsappLocalStore';
 
@@ -14,12 +17,33 @@ interface SendDialogProps {
   open: boolean;
   onClose: () => void;
   campaign: WhatsAppCampaign;
-  willReceive: number;
+  /** Earlier count shown on the form page (optional). Used only to show "Customer count updated." */
+  previousWillReceive?: number;
+  dailyLimit?: number;
+  sentInLast24Hours?: number;
   onSent: (campaign: WhatsAppCampaign) => void;
 }
 
 const MAX_DAYS_AHEAD = 30;
 const PAST_BUFFER_MS = 5 * 60 * 1000; // "now" never fails the "no past" check
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+/** Breakdown rows shown when willReceive === 0; any row at 0 is hidden. */
+const ZERO_BREAKDOWN_ROWS: { key: keyof WhatsAppAudiencePreview; text: (n: number) => string }[] = [
+  { key: 'notOptedIn', text: n => `${n} haven't opted in to WhatsApp offers` },
+  { key: 'noPhone', text: n => `${n} have no phone number on file` },
+  { key: 'optedOutByReply', text: n => `${n} replied STOP on WhatsApp` },
+  { key: 'unsupportedCountry', text: n => `${n} US (+1) numbers: Meta doesn't deliver offers there` },
+  { key: 'duplicatePhone', text: n => `${n} share a number with another account (messaged once)` },
+];
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** Converts a UTC instant (ms) to a "YYYY-MM-DDTHH:mm" wall-clock string in Asia/Kolkata (+05:30). */
+const utcMsToIstLocal = (utcMs: number): string => {
+  const ist = new Date(utcMs + IST_OFFSET_MS);
+  return `${ist.getUTCFullYear()}-${pad2(ist.getUTCMonth() + 1)}-${pad2(ist.getUTCDate())}T${pad2(ist.getUTCHours())}:${pad2(ist.getUTCMinutes())}`;
+};
 
 /** Converts a <input type="datetime-local"> value to an ISO string carrying the Asia/Kolkata (+05:30) offset. */
 const toIstIso = (localValue: string): string => `${localValue}:00+05:30`;
@@ -27,27 +51,24 @@ const toIstIso = (localValue: string): string => `${localValue}:00+05:30`;
 /** Parses a "YYYY-MM-DDTHH:mm" IST wall-clock value into the UTC instant it represents. */
 const istLocalToUtcDate = (localValue: string): Date => new Date(`${localValue}:00+05:30`);
 
-const minDateTimeLocal = () => {
-  const d = new Date(Date.now() + PAST_BUFFER_MS);
-  return d.toISOString().slice(0, 16);
-};
+const minDateTimeLocal = () => utcMsToIstLocal(Date.now() + PAST_BUFFER_MS);
 
-const maxDateTimeLocal = () => {
-  const d = new Date(Date.now() + MAX_DAYS_AHEAD * 24 * 60 * 60 * 1000);
-  return d.toISOString().slice(0, 16);
-};
+const maxDateTimeLocal = () => utcMsToIstLocal(Date.now() + MAX_DAYS_AHEAD * 24 * 60 * 60 * 1000);
 
 /** Builds a "YYYY-MM-DDTHH:mm" local-input value for IST wall-clock "today/tomorrow at HH:00". */
 const istChipValue = (daysAhead: number, hourIst: number): string => {
-  const now = new Date();
-  const istNowMs = now.getTime() + now.getTimezoneOffset() * 60 * 1000 + 5.5 * 60 * 60 * 1000;
-  const istNow = new Date(istNowMs);
-  const target = new Date(istNowMs);
-  target.setHours(0, 0, 0, 0);
-  target.setDate(istNow.getDate() + daysAhead);
-  target.setHours(hourIst, 0, 0, 0);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:00`;
+  const istNow = new Date(Date.now() + IST_OFFSET_MS);
+  const targetUtc = Date.UTC(
+    istNow.getUTCFullYear(),
+    istNow.getUTCMonth(),
+    istNow.getUTCDate() + daysAhead,
+    hourIst,
+    0,
+    0,
+    0
+  );
+  const targetIst = new Date(targetUtc);
+  return `${targetIst.getUTCFullYear()}-${pad2(targetIst.getUTCMonth() + 1)}-${pad2(targetIst.getUTCDate())}T${pad2(targetIst.getUTCHours())}:00`;
 };
 
 const formatIstConfirm = (localValue: string): string => {
@@ -59,13 +80,22 @@ const formatIstConfirm = (localValue: string): string => {
   const [hh, mm] = (timePart || '00:00').split(':').map(Number);
   const hour12 = hh % 12 === 0 ? 12 : hh % 12;
   const ampm = hh >= 12 ? 'PM' : 'AM';
-  return `${dateStr} at ${hour12}:${String(mm).padStart(2, '0')} ${ampm} IST`;
+  return `${dateStr} at ${hour12}:${pad2(mm)} ${ampm} IST`;
 };
 
-/** Confirm dialog for "Send now" and "Schedule", with the exact backend error codes mapped to friendly text. */
-export const SendDialog: React.FC<SendDialogProps> = ({ open, onClose, campaign, willReceive, onSent }) => {
+/** Confirm dialog for "Send now" and "Schedule", fetching a live /audience-preview count every time it opens. */
+export const SendDialog: React.FC<SendDialogProps> = ({
+  open,
+  onClose,
+  campaign,
+  previousWillReceive,
+  dailyLimit: dailyLimitProp,
+  sentInLast24Hours: sentInLast24HoursProp,
+  onSent,
+}) => {
   const { currentAdmin } = useAdmin();
   const adminId = currentAdmin?.id || '';
+
   const [mode, setMode] = useState<'now' | 'schedule'>('now');
   const [scheduledLocal, setScheduledLocal] = useState('');
   const [activeChip, setActiveChip] = useState<string | null>(null);
@@ -74,13 +104,84 @@ export const SendDialog: React.FC<SendDialogProps> = ({ open, onClose, campaign,
   const [error, setError] = useState<string | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
 
+  const [preview, setPreview] = useState<WhatsAppAudiencePreview | undefined>(undefined);
+  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
+
+  const [fetchedStatus, setFetchedStatus] = useState<{ dailyLimit: number; sentInLast24Hours: number } | null>(null);
+
+  const effectiveDailyLimit = dailyLimitProp ?? fetchedStatus?.dailyLimit;
+  const effectiveSent24h = sentInLast24HoursProp ?? fetchedStatus?.sentInLast24Hours ?? 0;
+
+  const audienceKey = JSON.stringify({
+    type: campaign.audience?.type || 'ALL',
+    inactiveDays: campaign.audience?.inactiveDays,
+    signedUpAfter: campaign.audience?.signedUpAfter,
+  });
+
+  const loadPreview = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    setIsLoadingPreview(true);
+    setPreviewError(null);
+    setPreview(undefined);
+    try {
+      const result = await previewWhatsAppAudience({
+        type: campaign.audience?.type || 'ALL',
+        inactiveDays: campaign.audience?.inactiveDays,
+        signedUpAfter: campaign.audience?.signedUpAfter,
+      });
+      if (requestId !== requestIdRef.current) return;
+      setPreview(result);
+    } catch (err) {
+      if (requestId !== requestIdRef.current) return;
+      setPreview(undefined);
+      setPreviewError(whatsappCampaignErrorMessage(err, 'Could not check audience size.'));
+    } finally {
+      if (requestId === requestIdRef.current) setIsLoadingPreview(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audienceKey]);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setScheduleError(null);
+    void loadPreview();
+    if (dailyLimitProp == null || sentInLast24HoursProp == null) {
+      getWhatsAppStatus()
+        .then(s => setFetchedStatus({ dailyLimit: s.dailyLimit, sentInLast24Hours: s.sentInLast24Hours }))
+        .catch(() => setFetchedStatus(null));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, audienceKey]);
+
+  const liveWillReceive = preview?.willReceive;
+  const countUpdated =
+    liveWillReceive !== undefined &&
+    previousWillReceive !== undefined &&
+    liveWillReceive !== previousWillReceive;
+
   const costPerMessage = useMemo(() => {
     const raw = readLocal<string>(adminId, 'cost-per-message', '');
     const n = Number(raw);
     return Number.isFinite(n) && n > 0 ? n : null;
   }, [adminId]);
 
-  const estimatedCost = costPerMessage != null ? willReceive * costPerMessage : null;
+  const estimatedCost =
+    costPerMessage != null && liveWillReceive !== undefined ? liveWillReceive * costPerMessage : null;
+
+  const remainingToday =
+    effectiveDailyLimit != null && effectiveDailyLimit > 0
+      ? Math.max(0, effectiveDailyLimit - effectiveSent24h)
+      : null;
+
+  const exceedsDailyLimit =
+    liveWillReceive !== undefined &&
+    remainingToday !== null &&
+    effectiveDailyLimit != null &&
+    effectiveDailyLimit > 0 &&
+    liveWillReceive > remainingToday;
 
   const now = Date.now();
   const todaySevenPmValue = istChipValue(0, 19);
@@ -110,12 +211,19 @@ export const SendDialog: React.FC<SendDialogProps> = ({ open, onClose, campaign,
   const validateSchedule = (localValue: string): string | null => {
     if (!localValue) return 'Pick a date and time.';
     const target = istLocalToUtcDate(localValue).getTime();
-    if (target <= now + PAST_BUFFER_MS) return "That time has already passed — pick a later one.";
-    if (target > now + MAX_DAYS_AHEAD * 24 * 60 * 60 * 1000) return `Scheduling is limited to ${MAX_DAYS_AHEAD} days ahead.`;
+    if (Number.isNaN(target)) return 'Pick a valid date and time.';
+    const currentNow = Date.now();
+    if (target <= currentNow) return "That time has already passed (IST) — pick a later one.";
+    if (target > currentNow + MAX_DAYS_AHEAD * 24 * 60 * 60 * 1000) {
+      return `Scheduling is limited to ${MAX_DAYS_AHEAD} days ahead.`;
+    }
     return null;
   };
 
+  const canSendNowOrSchedule = !isLoadingPreview && !previewError && liveWillReceive !== undefined && liveWillReceive > 0;
+
   const handleConfirm = async () => {
+    if (!canSendNowOrSchedule) return;
     if (mode === 'schedule') {
       const validationError = validateSchedule(scheduledLocal);
       if (validationError) {
@@ -148,12 +256,53 @@ export const SendDialog: React.FC<SendDialogProps> = ({ open, onClose, campaign,
       <div className="p-6 space-y-4">
         <h3 id="send-dialog-title" className="font-serif text-xl text-allura-text">Send campaign</h3>
 
-        <p className="text-xs text-allura-muted font-sans leading-relaxed">
-          Send "{campaign.name}" to {willReceive} customers on WhatsApp? Meta charges for each marketing message. This can't be undone.
-          {estimatedCost != null && (
-            <> {' '}Estimated cost: <span className="font-semibold text-[#561C08]">₹{estimatedCost.toLocaleString('en-IN')}</span>.</>
-          )}
-        </p>
+        {isLoadingPreview ? (
+          <div className="flex items-center gap-2 text-xs text-allura-muted font-sans py-1">
+            <Loader2 size={14} className="animate-spin shrink-0" />
+            <span>Checking how many customers will receive this...</span>
+          </div>
+        ) : previewError ? (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-2 text-xs font-sans">
+            <p className="text-rose-700">{previewError}</p>
+            <button
+              type="button"
+              onClick={() => void loadPreview()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg border border-rose-300 bg-white text-rose-800 font-semibold hover:bg-rose-50"
+            >
+              <RefreshCw size={12} /> Retry
+            </button>
+          </div>
+        ) : liveWillReceive === 0 && preview ? (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1.5 text-xs font-sans">
+            <p className="font-semibold text-rose-800">No customers can receive this yet.</p>
+            <ul className="space-y-0.5 text-rose-700 text-[11px]">
+              {ZERO_BREAKDOWN_ROWS.map(row => {
+                const value = (preview[row.key] as number | undefined) ?? 0;
+                if (value <= 0) return null;
+                return <li key={row.key}>{row.text(value)}</li>;
+              })}
+            </ul>
+          </div>
+        ) : liveWillReceive !== undefined ? (
+          <div className="space-y-1.5">
+            <p className="text-xs text-allura-muted font-sans leading-relaxed">
+              Send '{campaign.name}' to {liveWillReceive} customer{liveWillReceive === 1 ? '' : 's'} on WhatsApp? Meta charges for each marketing message. This can't be undone.
+              {estimatedCost != null && (
+                <> {' '}Estimated cost: <span className="font-semibold text-[#561C08]">₹{estimatedCost.toLocaleString('en-IN')}</span>.</>
+              )}
+            </p>
+            {countUpdated && (
+              <p className="text-[11px] font-sans text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                Customer count updated.
+              </p>
+            )}
+            {exceedsDailyLimit && effectiveDailyLimit != null && remainingToday !== null && (
+              <p className="text-[11px] font-sans text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                Sending will pause at your daily limit ({effectiveDailyLimit}/24 h). About {remainingToday} today, the rest over the next {Math.max(1, Math.ceil(liveWillReceive / effectiveDailyLimit))} day(s).
+              </p>
+            )}
+          </div>
+        ) : null}
 
         <div className="flex gap-2">
           <button
@@ -168,7 +317,8 @@ export const SendDialog: React.FC<SendDialogProps> = ({ open, onClose, campaign,
           <button
             type="button"
             onClick={() => setMode('schedule')}
-            className={`flex-1 min-h-[44px] px-3 py-2 text-xs font-sans font-semibold rounded-lg border ${
+            disabled={!canSendNowOrSchedule}
+            className={`flex-1 min-h-[44px] px-3 py-2 text-xs font-sans font-semibold rounded-lg border disabled:opacity-50 ${
               mode === 'schedule' ? 'bg-[#561C08] text-white border-[#561C08]' : 'border-stone-200 text-stone-600'
             }`}
           >
@@ -220,7 +370,7 @@ export const SendDialog: React.FC<SendDialogProps> = ({ open, onClose, campaign,
                 className="w-full min-h-[44px] p-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800"
               />
             )}
-            <p className="text-[10px] text-allura-muted mt-1">Up to {MAX_DAYS_AHEAD} days ahead.</p>
+            <p className="text-[10px] text-allura-muted mt-1">Up to {MAX_DAYS_AHEAD} days ahead (IST).</p>
             {scheduleError && <p className="text-xs text-rose-600 font-sans mt-1">{scheduleError}</p>}
             {!scheduleError && scheduledLocal && (
               <p className="text-xs font-sans font-semibold text-[#561C08] mt-2">
@@ -244,7 +394,7 @@ export const SendDialog: React.FC<SendDialogProps> = ({ open, onClose, campaign,
           <button
             type="button"
             onClick={handleConfirm}
-            disabled={isSending || (mode === 'schedule' && !scheduledLocal) || willReceive === 0}
+            disabled={isSending || !canSendNowOrSchedule || (mode === 'schedule' && !scheduledLocal)}
             className="px-5 py-2.5 min-h-[44px] text-xs font-sans font-bold uppercase tracking-wider bg-[#561C08] hover:bg-[#561C08]/90 text-white rounded-lg disabled:opacity-50 flex items-center gap-2"
           >
             {isSending && <Loader2 size={13} className="animate-spin" />}

@@ -11,6 +11,7 @@ import { CampaignStatusBadge } from '../../components/admin/whatsapp/CampaignSta
 import { RecipientsTable } from '../../components/admin/whatsapp/RecipientsTable';
 import { TestSendDialog } from '../../components/admin/whatsapp/TestSendDialog';
 import { SendDialog } from '../../components/admin/whatsapp/SendDialog';
+import { WhatsAppSectionBoundary } from '../../components/admin/whatsapp/WhatsAppErrorBoundary';
 import {
   getWhatsAppCampaign,
   cancelWhatsAppCampaign,
@@ -528,7 +529,9 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
 
       <div className="grid lg:grid-cols-[1fr_320px] gap-5">
         <div className="order-2 lg:order-1">
-          <RecipientsTable campaignId={campaign.id} refreshKey={recipientsRefreshKey} />
+          <WhatsAppSectionBoundary section="recipients table">
+            <RecipientsTable campaignId={campaign.id} refreshKey={recipientsRefreshKey} />
+          </WhatsAppSectionBoundary>
         </div>
 
         <div className="order-1 lg:order-2 lg:sticky lg:top-5 lg:self-start bg-white border border-stone-200 rounded-2xl p-5 shadow-xs">
@@ -543,6 +546,7 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
             </span>
           </button>
           <div className={mobilePreviewOpen ? 'block' : 'hidden lg:block'}>
+          <WhatsAppSectionBoundary section="live preview">
           {campaign.preview ? (
             <div className="max-w-[280px] mx-auto bg-[#E5DDD5] rounded-2xl p-3">
               <div className="bg-white rounded-xl rounded-tl-sm shadow-sm p-3 space-y-1.5">
@@ -587,6 +591,7 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
           ) : (
             <p className="text-xs text-stone-400 font-sans">No preview available.</p>
           )}
+          </WhatsAppSectionBoundary>
           </div>
         </div>
       </div>
@@ -601,7 +606,6 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
         open={sendOpen}
         onClose={() => setSendOpen(false)}
         campaign={campaign}
-        willReceive={campaign.stats.total}
         onSent={c => setCampaign(c)}
       />
     </div>
