@@ -245,6 +245,7 @@ export const getWhatsAppStatus = async (): Promise<WhatsAppMarketingStatus> => {
     templatesConfigured: notExplicitlyFalse(data.templatesConfigured),
     dailyLimit: Number(data.dailyLimit ?? 0),
     sentInLast24Hours: Number(data.sentInLast24Hours ?? 0),
+    ratePerSecond: data.ratePerSecond != null ? Number(data.ratePerSecond) : undefined,
   };
 };
 
@@ -373,13 +374,21 @@ export const getWhatsAppRecipients = async (
   };
 };
 
-/** POST /admin/whatsapp-marketing/audience-preview */
-export const previewWhatsAppAudience = async (
+export interface WhatsAppAudiencePreviewDebug {
+  preview: WhatsAppAudiencePreview;
+  requestBody: { audience: WhatsAppAudience };
+  httpStatus: number;
+  rawResponse: unknown;
+}
+
+/** POST /admin/whatsapp-marketing/audience-preview (with debug envelope metadata for Super Admin) */
+export const previewWhatsAppAudienceWithDebug = async (
   audience: WhatsAppAudience
-): Promise<WhatsAppAudiencePreview> => {
-  const response = await adminApi.post('/admin/whatsapp-marketing/audience-preview', { audience });
+): Promise<WhatsAppAudiencePreviewDebug> => {
+  const requestBody = { audience };
+  const response = await adminApi.post('/admin/whatsapp-marketing/audience-preview', requestBody);
   const data = unwrap(response) || {};
-  return {
+  const preview: WhatsAppAudiencePreview = {
     willReceive: Number(data.willReceive ?? 0),
     noPhone: Number(data.noPhone ?? 0),
     optedOutByReply: Number(data.optedOutByReply ?? 0),
@@ -389,6 +398,20 @@ export const previewWhatsAppAudience = async (
     // notOptedIn isn't live on every dev deploy yet — missing/undefined means 0, never a crash.
     notOptedIn: data.notOptedIn != null ? Number(data.notOptedIn) : undefined,
   };
+  return {
+    preview,
+    requestBody,
+    httpStatus: response.status,
+    rawResponse: response.data,
+  };
+};
+
+/** POST /admin/whatsapp-marketing/audience-preview */
+export const previewWhatsAppAudience = async (
+  audience: WhatsAppAudience
+): Promise<WhatsAppAudiencePreview> => {
+  const { preview } = await previewWhatsAppAudienceWithDebug(audience);
+  return preview;
 };
 
 /** POST /admin/uploads/image (folder: "whatsapp-campaigns") -> data.url, reusing the shared uploader */

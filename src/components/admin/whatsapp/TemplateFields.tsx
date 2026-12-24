@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { uploadWhatsAppCampaignImage, whatsappCampaignErrorMessage } from '../../../service/whatsappCampaigns';
+import { WhatsAppSectionBoundary } from './WhatsAppErrorBoundary';
 import { useAdmin } from '../../../context/AdminContext';
 import { readLocal, writeLocal, removeLocal } from '../../../utils/whatsappLocalStore';
 import type { Coupon } from '../../../types';
@@ -463,8 +464,10 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
 
   const handleFileSelect = async (file: File) => {
     setUploadError(null);
-    if (!/^image\/(jpeg|png)$/.test(file.type)) {
-      setUploadError('Only JPG or PNG images are accepted.');
+    const hasValidMime = /^image\/(jpeg|png)$/i.test(file.type);
+    const hasValidExt = /\.(jpe?g|png)$/i.test(file.name);
+    if (!hasValidMime || !hasValidExt) {
+      setUploadError('Only JPG or PNG images (.jpg, .jpeg, .png) are accepted.');
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
@@ -474,9 +477,14 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
     setUploadProgress(0);
     try {
       const result = await uploadWhatsAppCampaignImage(file, setUploadProgress);
+      if (!result.url || !/^https:\/\//i.test(result.url)) {
+        setUploadError('Uploaded image URL must start with https:// for WhatsApp.');
+        return;
+      }
       onHeaderMediaUrlChange(result.url);
     } catch (err) {
-      setUploadError(whatsappCampaignErrorMessage(err, 'Image upload failed'));
+      const msg = whatsappCampaignErrorMessage(err, 'Image upload failed');
+      setUploadError(/10\s*MB|FILE_TOO_LARGE/i.test(msg) ? 'Image must be 5 MB or smaller.' : msg);
     } finally {
       setUploadProgress(null);
     }
@@ -493,6 +501,7 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
     <div className="space-y-5">
       {/* Header image (IMAGE header layouts) */}
       {headerFormat === 'IMAGE' && (
+        <WhatsAppSectionBoundary section="header image uploader">
         <div id="wa-field-header-image" className="space-y-2">
           <label className="block text-[10px] uppercase font-bold text-stone-500">Header image *</label>
           <p className="text-[11px] text-allura-muted">
@@ -602,6 +611,7 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
             <p className="text-[11px] text-rose-600">{uploadError || fieldError(fieldErrors, 'headerMediaUrl')}</p>
           )}
         </div>
+        </WhatsAppSectionBoundary>
       )}
 
       {/* TEXT header layouts: optional local photo for approval request only */}
@@ -821,6 +831,7 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
                   <label htmlFor={`wa-field-button-${button.index}`} className="block text-[11px] text-stone-500 mb-1">
                     Link ending ({prefix}…)
                   </label>
+                  <WhatsAppSectionBoundary section="link picker">
                   <LinkEndingPicker
                     id={`wa-field-button-${button.index}`}
                     value={getButtonValue(button.index)}
@@ -833,6 +844,7 @@ export const TemplateFields: React.FC<TemplateFieldsProps> = ({
                     onRetry={onRetryLinks}
                     fieldErrorText={fieldError(fieldErrors, `buttonValues.${button.index}`)}
                   />
+                  </WhatsAppSectionBoundary>
                 </div>
               );
             }

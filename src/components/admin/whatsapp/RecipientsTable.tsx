@@ -88,6 +88,7 @@ export const RecipientsTable: React.FC<RecipientsTableProps> = ({ campaignId, re
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [search, setSearch] = useState('');
   const [reasonsOpen, setReasonsOpen] = useState(true);
 
@@ -115,7 +116,7 @@ export const RecipientsTable: React.FC<RecipientsTableProps> = ({ campaignId, re
     return () => {
       cancelled = true;
     };
-  }, [campaignId, tab, page, refreshKey]);
+  }, [campaignId, tab, page, refreshKey, retryCount]);
 
   // Client-side filter, scoped to the recipients already loaded on this page
   const filtered = useMemo(() => {
@@ -200,7 +201,16 @@ export const RecipientsTable: React.FC<RecipientsTableProps> = ({ campaignId, re
           <p className="text-xs font-sans">Loading recipients…</p>
         </div>
       ) : error ? (
-        <p className="p-10 text-center text-xs font-sans text-rose-600">{error}</p>
+        <div className="p-10 text-center space-y-2.5">
+          <p className="text-xs font-sans text-rose-600">{error}</p>
+          <button
+            type="button"
+            onClick={() => setRetryCount(c => c + 1)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-sans font-semibold border border-stone-300 rounded-lg text-stone-700 hover:bg-stone-50"
+          >
+            Retry
+          </button>
+        </div>
       ) : filtered.length === 0 ? (
         <p className="p-10 text-center text-xs font-sans text-stone-500">
           {recipients.length === 0 ? 'No recipients in this tab yet.' : 'No recipients match your search.'}
