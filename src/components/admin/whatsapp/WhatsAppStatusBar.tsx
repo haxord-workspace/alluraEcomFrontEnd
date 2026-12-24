@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, MessageCircle, RotateCw } from 'lucide-react';
+import { API_BASE_URL } from '../../../service/api';
 import type { WhatsAppMarketingStatus } from '../../../types/whatsappCampaign';
 
 interface WhatsAppStatusBarProps {
@@ -24,6 +25,14 @@ export const notSetUpReason = (status: WhatsAppMarketingStatus | null): string =
   if (status.enabled === false) return 'WhatsApp marketing is turned off for this account (enabled: false).';
   if (status.whatsappConfigured === false) return 'The WhatsApp Business connection is not configured (whatsappConfigured: false).';
   if (status.templatesConfigured === false) return 'No message templates are configured (templatesConfigured: false).';
+  return '';
+};
+
+const blockedFlagName = (status: WhatsAppMarketingStatus | null): string => {
+  if (!status) return '';
+  if (status.enabled === false) return 'enabled: false';
+  if (status.whatsappConfigured === false) return 'whatsappConfigured: false';
+  if (status.templatesConfigured === false) return 'templatesConfigured: false';
   return '';
 };
 
@@ -63,10 +72,15 @@ export const WhatsAppStatusBar: React.FC<WhatsAppStatusBarProps> = ({ status, is
       {notSetUp && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 px-3.5 py-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 text-xs font-sans"
+          className="px-3.5 py-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 text-xs font-sans space-y-1.5"
         >
-          <AlertTriangle size={15} className="flex-shrink-0 mt-0.5" />
-          <span>WhatsApp campaigns are not set up on the server. {notSetUpReason(status)} Contact the developer.</span>
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle size={15} className="flex-shrink-0 mt-0.5" />
+            <span>WhatsApp campaigns are not set up on the server. {notSetUpReason(status)} Contact the developer.</span>
+          </div>
+          <p className="pl-[25px] text-[11px] text-rose-800">
+            <strong>Why is this blocked?</strong> Server returned {blockedFlagName(status)}. Ask the backend developer to configure WhatsApp on this API ({API_BASE_URL}).
+          </p>
         </div>
       )}
     </div>

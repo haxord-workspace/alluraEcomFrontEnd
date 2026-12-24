@@ -65,3 +65,64 @@ export class WhatsAppErrorBoundary extends React.Component<WhatsAppErrorBoundary
     return this.props.children;
   }
 }
+
+interface WhatsAppSectionBoundaryProps {
+  section: string;
+  children: React.ReactNode;
+}
+
+interface WhatsAppSectionBoundaryState {
+  error: Error | null;
+}
+
+/**
+ * Small section-level error boundary so a crash inside one panel (live preview, template picker,
+ * editor, audience card, recipients table, link picker, header image uploader) never blanks the
+ * whole page. Logs the section name and error to console.error; Retry resets local state.
+ */
+export class WhatsAppSectionBoundary extends React.Component<
+  WhatsAppSectionBoundaryProps,
+  WhatsAppSectionBoundaryState
+> {
+  state: WhatsAppSectionBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): WhatsAppSectionBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    // eslint-disable-next-line no-console
+    console.error(`[WhatsApp Campaigns] section crashed (${this.props.section}):`, error, info.componentStack);
+  }
+
+  handleRetry = () => this.setState({ error: null });
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div
+          role="alert"
+          className="bg-white border border-rose-200 rounded-2xl p-4 text-center space-y-2.5 shadow-xs"
+        >
+          <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center mx-auto">
+            <AlertTriangle size={18} />
+          </div>
+          <p className="text-xs font-sans font-semibold text-stone-800">
+            Could not render {this.props.section}.
+          </p>
+          <p className="text-[11px] font-sans text-stone-500">
+            The error was logged to the browser console. You can retry this section without leaving the page.
+          </p>
+          <button
+            type="button"
+            onClick={this.handleRetry}
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg border border-stone-300 text-xs font-sans font-semibold text-stone-700 hover:bg-stone-100"
+          >
+            <RefreshCw size={12} /> Retry
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}

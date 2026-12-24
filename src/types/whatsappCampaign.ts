@@ -31,6 +31,7 @@ export interface WhatsAppMarketingStatus {
   templatesConfigured: boolean;
   dailyLimit: number;
   sentInLast24Hours: number;
+  ratePerSecond?: number;
 }
 
 export interface WhatsAppTemplateHeader {

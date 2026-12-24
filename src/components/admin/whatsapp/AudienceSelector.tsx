@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { Loader2, RefreshCw, Copy, Check, ChevronDown, ChevronUp } from 'lucide-react';
 import { useAdmin } from '../../../context/AdminContext';
 import { readLocal, writeLocal } from '../../../utils/whatsappLocalStore';
 import {
-  previewWhatsAppAudience,
+  previewWhatsAppAudienceWithDebug,
   whatsappCampaignErrorMessage,
+  type WhatsAppAudiencePreviewDebug,
 } from '../../../service/whatsappCampaigns';
 import type { WhatsAppAudience, WhatsAppAudiencePreview } from '../../../types/whatsappCampaign';
 
@@ -51,9 +52,13 @@ export const AudienceSelector: React.FC<AudienceSelectorProps> = ({
   sentInLast24Hours,
   onPreviewChange,
 }) => {
-  const { currentAdmin } = useAdmin();
+  const { currentAdmin, realRole, role } = useAdmin();
+  const isSuperAdmin = realRole === 'SUPER_ADMIN' || role === 'SUPER_ADMIN';
   const adminId = currentAdmin?.id || '';
   const [preview, setPreview] = useState<WhatsAppAudiencePreview | null>(null);
+  const [debugInfo, setDebugInfo] = useState<WhatsAppAudiencePreviewDebug | null>(null);
+  const [debugOpen, setDebugOpen] = useState(false);
+  const [debugCopied, setDebugCopied] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [costPerMessage, setCostPerMessage] = useState<string>(() => readLocal(adminId, 'cost-per-message', ''));
@@ -66,14 +71,16 @@ export const AudienceSelector: React.FC<AudienceSelectorProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      const result = await previewWhatsAppAudience(audience);
+      const result = await previewWhatsAppAudienceWithDebug(audience);
       if (requestId !== requestIdRef.current) return; // a newer request already landed
-      setPreview(result);
-      onPreviewChange?.(result);
-    } catch (err) {
+      setPreview(result.preview);
+      setDebugInfo(result);
+      onPreviewChange?.(result.preview);
+    } catch (err: any) {
       if (requestId !== requestIdRef.current) return;
       setError(whatsappCampaignErrorMessage(err, 'Could not estimate audience size'));
       setPreview(null);
+      setDebugInfo(null);
       onPreviewChange?.(null);
     } finally {
       if (requestId === requestIdRef.current) setIsLoading(false);
@@ -249,6 +256,90 @@ export const AudienceSelector: React.FC<AudienceSelectorProps> = ({
             className="w-24 min-h-[36px] px-2 py-1 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-800"
           />
         </div>
+
+        {isSuperAdmin && debugInfo && (
+          <div className="pt-2 border-t border-stone-200">
+            <button
+              type="button"
+              onClick={() => setDebugOpen(o => !o)}
+              className="w-full flex items-center justify-between text-[11px] font-semibold text-stone-500 hover:text-stone-800 min-h-[32px]"
+            >
+              <span>Debug (Super Admin)</span>
+              {debugOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            </button>
+            {debugOpen && (() => {
+              const p = debugInfo.preview;
+              const sum =
+                p.willReceive +
+                (p.notOptedIn ?? 0) +
+                p.noPhone +
+                p.optedOutByReply +
+                (p.unsupportedCountry ?? 0) +
+                p.duplicatePhone;
+              const countersAddUp = p.matched != null ? sum === p.matched : null;
+              const dump = JSON.stringify(
+                {
+                  requestBody: debugInfo.requestBody,
+                  httpStatus: debugInfo.httpStatus,
+                  countersAddUp: countersAddUp === null ? 'n/a (matched omitted)' : countersAddUp ? 'yes' : 'no',
+                  sum,
+                  matched: p.matched ?? null,
+                  rawResponse: debugInfo.rawResponse,
+                },
+                null,
+                2
+              );
+              return (
+                <div className="mt-2 space-y-2 text-[11px] font-mono bg-white border border-stone-200 rounded-lg p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-sans">
+                    <span className="text-stone-600">
+                      HTTP <strong>{debugInfo.httpStatus}</strong> · Counters add up:{' '}
+                      <strong
+                        className={
+                          countersAddUp === true
+                            ? 'text-emerald-700'
+                            : countersAddUp === false
+                              ? 'text-rose-700'
+                              : 'text-stone-500'
+                        }
+                      >
+                        {countersAddUp === null ? 'n/a' : countersAddUp ? 'yes' : 'no'}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(dump);
+                          setDebugCopied(true);
+                          setTimeout(() => setDebugCopied(false), 1500);
+                        } catch {
+                          // ignore clipboard error
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-stone-200 text-stone-600 hover:bg-stone-50 font-semibold"
+                    >
+                      {debugCopied ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
+                      {debugCopied ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="font-sans text-[10px] uppercase font-bold text-stone-400">Request body</p>
+                    <pre className="overflow-x-auto text-[10px] text-stone-700 bg-stone-50 rounded p-2">
+                      {JSON.stringify(debugInfo.requestBody, null, 2)}
+                    </pre>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="font-sans text-[10px] uppercase font-bold text-stone-400">Raw response</p>
+                    <pre className="overflow-x-auto max-h-48 text-[10px] text-stone-700 bg-stone-50 rounded p-2">
+                      {JSON.stringify(debugInfo.rawResponse, null, 2)}
+                    </pre>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
       </div>
     </div>
   );

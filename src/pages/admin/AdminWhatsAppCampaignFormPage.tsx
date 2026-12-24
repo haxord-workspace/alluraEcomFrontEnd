@@ -20,6 +20,7 @@ import {
   isNotDeployed,
 } from '../../service/whatsappCampaigns';
 import { WhatsAppStatusBar } from '../../components/admin/whatsapp/WhatsAppStatusBar';
+import { WhatsAppSectionBoundary } from '../../components/admin/whatsapp/WhatsAppErrorBoundary';
 import { TemplatePicker } from '../../components/admin/whatsapp/TemplatePicker';
 import { TemplateFields } from '../../components/admin/whatsapp/TemplateFields';
 import { WhatsAppPreview } from '../../components/admin/whatsapp/WhatsAppPreview';
@@ -155,6 +156,21 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
   });
 
   const isDirty = !isLoading && savedSnapshotRef.current !== snapshotOf(buildInput());
+
+  // Fix 2c: detect when an optional field is cleared in edit mode (backend contract for null-clearing unconfirmed)
+  const clearedOptionalFields = useMemo(() => {
+    if (!campaignId || isLoading || !savedSnapshotRef.current) return [] as string[];
+    try {
+      const prev = JSON.parse(savedSnapshotRef.current) as Partial<WhatsAppCampaignInput>;
+      const cleared: string[] = [];
+      if (prev.headerMediaUrl && !headerMediaUrl) cleared.push('header image');
+      if (prev.headerText && !headerText?.trim()) cleared.push('header text');
+      if (prev.couponCode && !couponCode) cleared.push('coupon code');
+      return cleared;
+    } catch {
+      return [];
+    }
+  }, [campaignId, isLoading, headerMediaUrl, headerText, couponCode]);
 
   useEffect(() => {
     if (!isDirty || isSaving) return;
@@ -649,13 +665,15 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
       <p className="text-[11px] text-allura-muted">
         Each customer&apos;s own first name is added automatically. If a customer has no name, it says &lsquo;there&rsquo;.
       </p>
-      <WhatsAppPreview
-        template={selectedTemplate}
-        headerMediaUrl={selectedTemplate?.header?.format === 'IMAGE' ? headerMediaUrl : undefined}
-        headerText={headerText}
-        bodyValues={bodyValues}
-        buttonValues={buttonValues}
-      />
+      <WhatsAppSectionBoundary section="live preview">
+        <WhatsAppPreview
+          template={selectedTemplate}
+          headerMediaUrl={selectedTemplate?.header?.format === 'IMAGE' ? headerMediaUrl : undefined}
+          headerText={headerText}
+          bodyValues={bodyValues}
+          buttonValues={buttonValues}
+        />
+      </WhatsAppSectionBoundary>
     </div>
   );
 
@@ -751,14 +769,16 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
             </div>
 
             <div id="wa-field-template">
-              <TemplatePicker
-                templates={effectiveTemplates}
-                selectedName={selectedTemplate?.name || ''}
-                onSelect={handleSelectTemplate}
-                onRefresh={() => fetchTemplates(true)}
-                isLoading={isTemplatesLoading}
-                isRefreshing={isRefreshingTemplates}
-              />
+              <WhatsAppSectionBoundary section="template picker">
+                <TemplatePicker
+                  templates={effectiveTemplates}
+                  selectedName={selectedTemplate?.name || ''}
+                  onSelect={handleSelectTemplate}
+                  onRefresh={() => fetchTemplates(true)}
+                  isLoading={isTemplatesLoading}
+                  isRefreshing={isRefreshingTemplates}
+                />
+              </WhatsAppSectionBoundary>
             </div>
           </div>
 
@@ -904,13 +924,15 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
             className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 shadow-xs"
           >
             <p className="text-xs font-sans font-bold text-[#561C08] mb-3">3. Choose customers</p>
-            <AudienceSelector
-              audience={audience}
-              onChange={setAudience}
-              dailyLimit={status?.dailyLimit ?? 0}
-              sentInLast24Hours={status?.sentInLast24Hours ?? 0}
-              onPreviewChange={setAudiencePreview}
-            />
+            <WhatsAppSectionBoundary section="audience card">
+              <AudienceSelector
+                audience={audience}
+                onChange={setAudience}
+                dailyLimit={status?.dailyLimit ?? 0}
+                sentInLast24Hours={status?.sentInLast24Hours ?? 0}
+                onPreviewChange={setAudiencePreview}
+              />
+            </WhatsAppSectionBoundary>
           </div>
 
           {/* STEP 4: Review and send */}
@@ -987,6 +1009,14 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
             </div>
           </div>
 
+          {clearedOptionalFields.length > 0 && (
+            <p
+              role="status"
+              className="text-xs font-sans text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5"
+            >
+              Clearing this field ({clearedOptionalFields.join(', ')}) can&apos;t be saved yet; remove it by creating a new copy.
+            </p>
+          )}
           {formError && <p className="text-xs font-sans text-rose-600">{formError}</p>}
         </div>
 
@@ -1052,19 +1082,21 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
       </div>
 
       {editorOpen && selectedTemplate && (
-        <TemplateLayoutEditor
-          key={`custom-version-${selectedTemplate.name}`}
-          open={editorOpen}
-          onClose={() => setEditorOpen(false)}
-          template={selectedTemplate}
-          sampleBodyValues={bodyValues}
-          sampleHeaderText={headerText}
-          sampleHeaderMediaUrl={headerMediaUrl}
-          initialCustomDraft={customDraft}
-          onSaveCustomDraft={handleSaveCustomDraft}
-          onResetCustomDraft={handleResetCustomDraft}
-          approvalPhotoNote={approvalPhotoNote}
-        />
+        <WhatsAppSectionBoundary section="customize-message editor">
+          <TemplateLayoutEditor
+            key={`custom-version-${selectedTemplate.name}`}
+            open={editorOpen}
+            onClose={() => setEditorOpen(false)}
+            template={selectedTemplate}
+            sampleBodyValues={bodyValues}
+            sampleHeaderText={headerText}
+            sampleHeaderMediaUrl={headerMediaUrl}
+            initialCustomDraft={customDraft}
+            onSaveCustomDraft={handleSaveCustomDraft}
+            onResetCustomDraft={handleResetCustomDraft}
+            approvalPhotoNote={approvalPhotoNote}
+          />
+        </WhatsAppSectionBoundary>
       )}
 
       {campaignId && (
@@ -1081,7 +1113,9 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
           open={sendOpen}
           onClose={() => setSendOpen(false)}
           campaign={campaign}
-          willReceive={audiencePreview?.willReceive ?? 0}
+          previousWillReceive={audiencePreview?.willReceive}
+          dailyLimit={status?.dailyLimit}
+          sentInLast24Hours={status?.sentInLast24Hours}
           onSent={c => {
             setCampaign(c);
             navigate(`/admin/whatsapp-campaigns/${c.id}`);
