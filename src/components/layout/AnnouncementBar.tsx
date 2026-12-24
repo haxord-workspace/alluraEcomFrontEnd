@@ -40,7 +40,7 @@ export const AnnouncementBar: React.FC = () => {
       <div className="hidden md:flex flex-1 text-center items-center justify-center gap-4 whitespace-nowrap">
         <span>{freeShippingText}</span>
         <span className="opacity-60">•</span>
-        <span>EASY 7-DAY EXCHANGE</span>
+        {/* <span>EASY 7-DAY EXCHANGE</span> */}
         <span className="opacity-60">•</span>
         <span>WHATSAPP STYLIST SUPPORT</span>
       </div>

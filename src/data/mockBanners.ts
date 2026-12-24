@@ -51,7 +51,10 @@ export const mockBannersData: Banner[] = [
     description: 'Micro-pleated co-ords and tiered dresses crafted with breathable ease and subtle gold trims for timeless elegance.',
     badge: 'CONTEMPORARY MINIMALISM',
     eyebrow: 'REFINED LIVING • EVERYDAY LUXURY',
-    offerPill: '48-Hour Dispatch Across Kerala • 7-Day Hassle-Free Doorstep Exchanges',
+    // TEMP-DISABLED(exchange-return-refund): original text promised doorstep exchanges
+    // offerPill: '48-Hour Dispatch Across Kerala • 7-Day Hassle-Free Doorstep Exchanges',
+    // TEMP-REPLACEMENT(exchange-return-refund): removed the exchange promise
+    offerPill: '48-Hour Dispatch Across Kerala',
     ctaText: 'SHOP MODEST WEAR',
     targetUrl: '/collections/modest-wear',
     secondaryCtaText: 'VIEW LOOKBOOK',
