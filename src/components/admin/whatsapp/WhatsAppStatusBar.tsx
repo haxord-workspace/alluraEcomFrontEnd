@@ -1,6 +1,5 @@
 import React from 'react';
 import { AlertTriangle, MessageCircle, RotateCw } from 'lucide-react';
-import { API_BASE_URL } from '../../../service/api';
 import type { WhatsAppMarketingStatus } from '../../../types/whatsappCampaign';
 
 interface WhatsAppStatusBarProps {
@@ -19,20 +18,12 @@ interface WhatsAppStatusBarProps {
 const isExplicitlyNotSetUp = (status: WhatsAppMarketingStatus | null): boolean =>
   !!status && (status.enabled === false || status.whatsappConfigured === false || status.templatesConfigured === false);
 
-/** The specific flag that's false, for the banner's own explanation and for a disabled button's tooltip. */
+/** Plain-language explanation for the banner and disabled button tooltips (no raw server flag names). */
 export const notSetUpReason = (status: WhatsAppMarketingStatus | null): string => {
   if (!status) return '';
-  if (status.enabled === false) return 'WhatsApp marketing is turned off for this account (enabled: false).';
-  if (status.whatsappConfigured === false) return 'The WhatsApp Business connection is not configured (whatsappConfigured: false).';
-  if (status.templatesConfigured === false) return 'No message templates are configured (templatesConfigured: false).';
-  return '';
-};
-
-const blockedFlagName = (status: WhatsAppMarketingStatus | null): string => {
-  if (!status) return '';
-  if (status.enabled === false) return 'enabled: false';
-  if (status.whatsappConfigured === false) return 'whatsappConfigured: false';
-  if (status.templatesConfigured === false) return 'templatesConfigured: false';
+  if (status.enabled === false) return 'WhatsApp campaigns are turned off for this store right now.';
+  if (status.whatsappConfigured === false) return "WhatsApp isn't set up for this store yet.";
+  if (status.templatesConfigured === false) return "Message layouts aren't ready for this store yet.";
   return '';
 };
 
@@ -72,15 +63,12 @@ export const WhatsAppStatusBar: React.FC<WhatsAppStatusBarProps> = ({ status, is
       {notSetUp && (
         <div
           role="alert"
-          className="px-3.5 py-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 text-xs font-sans space-y-1.5"
+          className="px-3.5 py-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs font-sans space-y-1"
         >
           <div className="flex items-start gap-2.5">
-            <AlertTriangle size={15} className="flex-shrink-0 mt-0.5" />
-            <span>WhatsApp campaigns are not set up on the server. {notSetUpReason(status)} Contact the developer.</span>
+            <AlertTriangle size={15} className="flex-shrink-0 mt-0.5 text-amber-700" />
+            <span>{notSetUpReason(status)} Please contact support.</span>
           </div>
-          <p className="pl-[25px] text-[11px] text-rose-800">
-            <strong>Why is this blocked?</strong> Server returned {blockedFlagName(status)}. Ask the backend developer to configure WhatsApp on this API ({API_BASE_URL}).
-          </p>
         </div>
       )}
     </div>

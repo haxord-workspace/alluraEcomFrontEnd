@@ -4,7 +4,7 @@ import {
   Heart,
   MessageCircle,
   Truck,
-  RefreshCw,
+  // RefreshCw, // TEMP-DISABLED(exchange-return-refund): only used by the disabled "7-Day Easy Exchange" perk
   ShieldCheck,
   Star,
   Check,
@@ -675,7 +675,8 @@ export const ProductDetailPage: React.FC = () => {
             </div>
 
             {/* Service Perks */}
-            <div className="grid grid-cols-3 gap-2 py-4 border-y border-allura-border/60 text-center text-[10px] font-sans text-allura-muted">
+            {/* TEMP-REPLACEMENT(exchange-return-refund): was "grid-cols-3" (3 perks) */}
+            <div className="grid grid-cols-2 gap-2 py-4 border-y border-allura-border/60 text-center text-[10px] font-sans text-allura-muted">
               <div className="flex flex-col items-center gap-1">
                 <Truck size={14} className="text-allura-goldDark" />
                 <span>
@@ -686,10 +687,12 @@ export const ProductDetailPage: React.FC = () => {
                       : 'Free Shipping Unlocked'}
                 </span>
               </div>
+              {/* TEMP-DISABLED(exchange-return-refund): exchange/return not offered for now
               <div className="flex flex-col items-center gap-1">
                 <RefreshCw size={14} className="text-allura-goldDark" />
                 <span>7-Day Easy Exchange</span>
               </div>
+              END TEMP-DISABLED(exchange-return-refund) */}
               <div className="flex flex-col items-center gap-1">
                 <ShieldCheck size={14} className="text-allura-goldDark" />
                 <span>100% Authentic Quality</span>

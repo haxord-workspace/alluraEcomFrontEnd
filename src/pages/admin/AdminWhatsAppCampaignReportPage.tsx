@@ -273,16 +273,21 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
     return (
       <div className="p-12 text-center">
         <p className="text-sm font-sans text-stone-600 font-semibold">WhatsApp Campaigns isn't live yet</p>
-        <p className="text-xs font-sans text-stone-400 mt-1">The backend for this module hasn't been deployed here. Check back soon.</p>
+        <p className="text-xs font-sans text-stone-400 mt-1">WhatsApp campaigns aren&apos;t available yet. Check back soon.</p>
       </div>
     );
   }
 
   if (isLoading) {
     return (
-      <div className="p-12 text-center">
-        <Loader2 size={24} className="animate-spin mx-auto mb-3 text-stone-400" />
-        <p className="text-xs font-sans text-stone-500">Loading…</p>
+      <div className="space-y-5 pb-10" aria-busy="true" aria-label="Loading campaign report">
+        <div className="h-8 w-56 bg-stone-100 rounded-xl animate-pulse" />
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          {[0, 1, 2, 3, 4].map(i => (
+            <div key={i} className="h-20 bg-stone-100 rounded-2xl animate-pulse" />
+          ))}
+        </div>
+        <div className="h-44 bg-stone-100 rounded-2xl animate-pulse" />
       </div>
     );
   }
@@ -529,7 +534,7 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
 
       <div className="grid lg:grid-cols-[1fr_320px] gap-5">
         <div className="order-2 lg:order-1">
-          <WhatsAppSectionBoundary section="recipients table">
+          <WhatsAppSectionBoundary section="Recipients">
             <RecipientsTable campaignId={campaign.id} refreshKey={recipientsRefreshKey} />
           </WhatsAppSectionBoundary>
         </div>
@@ -546,7 +551,7 @@ export const AdminWhatsAppCampaignReportPage: React.FC = () => {
             </span>
           </button>
           <div className={mobilePreviewOpen ? 'block' : 'hidden lg:block'}>
-          <WhatsAppSectionBoundary section="live preview">
+          <WhatsAppSectionBoundary section="Preview">
           {campaign.preview ? (
             <div className="max-w-[280px] mx-auto bg-[#E5DDD5] rounded-2xl p-3">
               <div className="bg-white rounded-xl rounded-tl-sm shadow-sm p-3 space-y-1.5">

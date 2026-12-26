@@ -64,7 +64,8 @@ export interface CMSPageResponse {
  */
 export const FOOTER_CONTENT_SLUGS = [
   'shipping-policy',
-  'exchange-returns',
+  // TEMP-DISABLED(exchange-return-refund): exchange/return not offered for now
+  // 'exchange-returns',
   'privacy-policy',
   'terms-and-conditions',
 ] as const;

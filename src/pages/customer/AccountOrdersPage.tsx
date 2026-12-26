@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Package, Search, Eye, RotateCcw, FileText, ArrowLeft, ShoppingBag, Lock } from 'lucide-react';
+import { Package, Search, Eye, FileText, ArrowLeft, ShoppingBag, Lock } from 'lucide-react';
+// RotateCcw // TEMP-DISABLED(exchange-return-refund): only used by the disabled Exchange button
 import { useShop } from '../../context/ShopContext';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { InvoiceModal } from '../../components/common/InvoiceModal';
@@ -8,21 +9,19 @@ import { OrderCardSkeleton } from '../../components/ui/OrderCardSkeleton';
 import { OrderCardReviewSwap } from '../../components/reviews/OrderCardReviewSwap';
 import { formatUserFacingStatus, formatUserFacingPaymentStatus } from '../../utils/userFacingText';
 import { ItemVariantMeta } from '../../components/common/ItemVariantMeta';
-import { getExchangeEligibility } from '../../utils/exchangeEligibility';
+// TEMP-DISABLED(exchange-return-refund): only used by the disabled Exchange button
+// import { getExchangeEligibility } from '../../utils/exchangeEligibility';
 // import { AddressSlipButton } from '../../components/common/AddressSlipButton';
 import { canDownloadInvoice } from '../../utils/addressSlipEligibility';
 import { useOrderPayment, orderNeedsPayment } from '../../hooks/useOrderPayment';
 import type { Order } from '../../types';
 
-/**
- * Show the exchange link when the order is inside the window. The list payload may leave out the
- * status history, so a delivered order with no known delivery date still links through; the
- * exchange page re-checks the window against the full order before anything is sent.
- */
+/* TEMP-DISABLED(exchange-return-refund): exchange/return not offered for now
 const canRequestExchange = (order: Order): boolean => {
   const eligibility = getExchangeEligibility(order);
   return eligibility.eligible || !!eligibility.deliveryDateUnknown;
 };
+END TEMP-DISABLED(exchange-return-refund) */
 
 const isShippedOrLater = (status: Order['orderStatus']): boolean =>
   status === 'Shipped' || status === 'Out for Delivery' || status === 'Delivered';
@@ -96,8 +95,14 @@ export const AccountOrdersPage: React.FC = () => {
             <h1 className="font-serif text-3xl sm:text-4xl text-allura-text font-normal">
               My Orders
             </h1>
+            {/* TEMP-DISABLED(exchange-return-refund): original text promised exchanges
             <p className="text-xs font-sans text-allura-muted mt-1">
               Track, view invoices, or request size exchanges for your boutique garments.
+            </p>
+            END TEMP-DISABLED(exchange-return-refund) */}
+            {/* TEMP-REPLACEMENT(exchange-return-refund): removed the exchange promise */}
+            <p className="text-xs font-sans text-allura-muted mt-1">
+              Track your orders and download invoices for your boutique garments.
             </p>
           </div>
 
@@ -286,6 +291,7 @@ export const AccountOrdersPage: React.FC = () => {
                       {/* Address slip download button (temporarily commented out) */}
                       {/* <AddressSlipButton order={order} variant="list" /> */}
 
+                      {/* TEMP-DISABLED(exchange-return-refund): exchange/return not offered for now
                       {canRequestExchange(order) && (
                         <Link
                           to={
@@ -300,6 +306,7 @@ export const AccountOrdersPage: React.FC = () => {
                           <span>Exchange</span>
                         </Link>
                       )}
+                      END TEMP-DISABLED(exchange-return-refund) */}
 
                       <button
                         onClick={() => {

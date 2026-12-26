@@ -121,7 +121,8 @@ export const AlluraExperienceSection: React.FC<AlluraExperienceSectionProps> = (
 
         {/* Mobile only — trust strip shown under the media card */}
         {mobileTrustStrip && (
-          <div className="md:hidden grid grid-cols-2 gap-x-4 gap-y-5 text-center rounded-2xl border border-[#561C08]/15 bg-[#F7E6C8] py-5 px-4">
+          // TEMP-REPLACEMENT(exchange-return-refund): was "grid-cols-2" (4 trust items)
+          <div className="md:hidden grid grid-cols-3 gap-x-4 gap-y-5 text-center rounded-2xl border border-[#561C08]/15 bg-[#F7E6C8] py-5 px-4">
             {mobileTrustStrip}
           </div>
         )}

@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
-import { Link } from 'react-router-dom';
+// TEMP-DISABLED(exchange-return-refund): only used by the disabled "Returns and damage" row
+// import { Link } from 'react-router-dom';
 import { Plus, X } from 'lucide-react';
 import type { CareIcon } from '../../types';
 import { CARE_SYMBOL_BY_CODE, type ProductAccordionData } from '../../utils/productInfo';
@@ -88,6 +89,8 @@ export const ProductInfoAccordion: React.FC<ProductInfoAccordionProps> = ({ prod
         },
       ]
       : []),
+    // TEMP-DISABLED(exchange-return-refund): exchange/return not offered for now
+    /*
     {
       key: 'returns',
       title: 'Returns and damage',
@@ -120,6 +123,7 @@ export const ProductInfoAccordion: React.FC<ProductInfoAccordionProps> = ({ prod
         </p>
       ),
     },
+    */
     {
       key: 'shipping',
       title: 'Shipping & Kerala local delivery',

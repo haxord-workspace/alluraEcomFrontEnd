@@ -7,7 +7,7 @@ import {
   ChevronDown,
   Truck,
   ShieldCheck,
-  RefreshCw,
+  // RefreshCw, // TEMP-DISABLED(exchange-return-refund): only used by the disabled EASY EXCHANGE trust item
   MessageSquare,
 } from 'lucide-react';
 import { ProductCard } from '../components/ui/ProductCard';
@@ -41,7 +41,8 @@ const TrustFeatureItems: React.FC = () => {
       text: freeShippingThreshold > 0 ? `On orders above ${formatPrice(freeShippingThreshold)}` : 'Across India',
     },
     { icon: ShieldCheck, title: 'SECURE PAYMENTS', text: '100% safe and trusted' },
-    { icon: RefreshCw, title: 'EASY EXCHANGE', text: '7-Day doorstep swaps' },
+    // TEMP-DISABLED(exchange-return-refund): exchange/return not offered for now
+    // { icon: RefreshCw, title: 'EASY EXCHANGE', text: '7-Day doorstep swaps' },
     {
       icon: MessageSquare,
       title: 'WHATSAPP SUPPORT',
@@ -841,7 +842,8 @@ export const HomePage: React.FC = () => {
       {/* 5. TRUST STRIP / SERVICE FEATURES */}
       {/* Desktop/tablet only — on mobile this strip renders under the Allura Experience image card */}
       <section className="hidden md:block border-y border-[#561C08]/15 bg-[#F7E6C8] py-10">
-        <div className="max-w-7xl mx-auto px-6 lg:px-8 grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
+        {/* TEMP-REPLACEMENT(exchange-return-refund): was "grid-cols-2 md:grid-cols-4" (4 trust items) */}
+        <div className="max-w-7xl mx-auto px-6 lg:px-8 grid grid-cols-2 md:grid-cols-3 gap-8 text-center">
           <TrustFeatureItems />
         </div>
       </section>
@@ -853,7 +855,8 @@ export const HomePage: React.FC = () => {
         /* If section is 404, unpublished, or failed, hide the entire section.
            On mobile, preserve the TrustFeatureItems so mobile shoppers still see it. */
         <div className="md:hidden max-w-7xl mx-auto px-6">
-          <div className="grid grid-cols-2 gap-x-4 gap-y-5 text-center rounded-2xl border border-[#561C08]/15 bg-[#F7E6C8] py-5 px-4">
+          {/* TEMP-REPLACEMENT(exchange-return-refund): was "grid-cols-2" (4 trust items) */}
+          <div className="grid grid-cols-3 gap-x-4 gap-y-5 text-center rounded-2xl border border-[#561C08]/15 bg-[#F7E6C8] py-5 px-4">
             <TrustFeatureItems />
           </div>
         </div>
@@ -869,8 +872,14 @@ export const HomePage: React.FC = () => {
           <h2 className="font-heading text-2xl sm:text-4xl text-[#000000] font-bold uppercase tracking-tight">
             QUESTIONS & ANSWERS
           </h2>
+          {/* TEMP-DISABLED(exchange-return-refund): original text promised easy exchanges
           <p className="text-xs sm:text-sm text-[#561C08] font-body max-w-lg mx-auto leading-relaxed">
             Everything you need to know about our handcrafted modest designs, custom sizing, express shipping across Kerala, and easy exchanges.
+          </p>
+          END TEMP-DISABLED(exchange-return-refund) */}
+          {/* TEMP-REPLACEMENT(exchange-return-refund): removed the exchange promise */}
+          <p className="text-xs sm:text-sm text-[#561C08] font-body max-w-lg mx-auto leading-relaxed">
+            Everything you need to know about our handcrafted modest designs, custom sizing, and express shipping across Kerala.
           </p>
         </div>
 

@@ -251,7 +251,6 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
       .then(setStatus)
       .catch(err => {
         if (!isNotDeployed(err)) {
-          console.warn('Failed to load WhatsApp status:', err);
           setStatusError(true);
         }
       })
@@ -565,7 +564,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
       <div className="p-12 text-center">
         <p className="text-sm font-sans text-stone-600 font-semibold">WhatsApp Campaigns isn&apos;t live yet</p>
         <p className="text-xs font-sans text-stone-400 mt-1">
-          The backend for this module hasn&apos;t been deployed here. Check back soon.
+          WhatsApp campaigns aren&apos;t available yet. Check back soon.
         </p>
       </div>
     );
@@ -665,7 +664,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
       <p className="text-[11px] text-allura-muted">
         Each customer&apos;s own first name is added automatically. If a customer has no name, it says &lsquo;there&rsquo;.
       </p>
-      <WhatsAppSectionBoundary section="live preview">
+      <WhatsAppSectionBoundary section="Preview">
         <WhatsAppPreview
           template={selectedTemplate}
           headerMediaUrl={selectedTemplate?.header?.format === 'IMAGE' ? headerMediaUrl : undefined}
@@ -769,7 +768,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
             </div>
 
             <div id="wa-field-template">
-              <WhatsAppSectionBoundary section="template picker">
+              <WhatsAppSectionBoundary section="Message layouts">
                 <TemplatePicker
                   templates={effectiveTemplates}
                   selectedName={selectedTemplate?.name || ''}
@@ -924,7 +923,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
             className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 shadow-xs"
           >
             <p className="text-xs font-sans font-bold text-[#561C08] mb-3">3. Choose customers</p>
-            <WhatsAppSectionBoundary section="audience card">
+            <WhatsAppSectionBoundary section="Customers">
               <AudienceSelector
                 audience={audience}
                 onChange={setAudience}
@@ -1082,7 +1081,7 @@ export const AdminWhatsAppCampaignFormPage: React.FC = () => {
       </div>
 
       {editorOpen && selectedTemplate && (
-        <WhatsAppSectionBoundary section="customize-message editor">
+        <WhatsAppSectionBoundary section="Message editor">
           <TemplateLayoutEditor
             key={`custom-version-${selectedTemplate.name}`}
             open={editorOpen}
