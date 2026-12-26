@@ -25,6 +25,7 @@ export const mockAIKnowledgeData: AIKnowledgeArticle[] = [
     status: 'Active',
     lastUpdated: '12 Sep 2026',
   },
+  /* TEMP-DISABLED(exchange-return-refund): AI knowledge article promised exchanges/returns
   {
     id: 'kb-4',
     title: 'Hassle-Free 7-Day Returns & Exchanges',
@@ -33,6 +34,7 @@ export const mockAIKnowledgeData: AIKnowledgeArticle[] = [
     status: 'Active',
     lastUpdated: '01 Sep 2026',
   },
+  END TEMP-DISABLED(exchange-return-refund) */
   {
     id: 'kb-5',
     title: 'Boutique Atelier Visit & Personal Stylist',
@@ -49,5 +51,6 @@ export const mockAISuggestedPrompts = [
   "Where is my order ALR-ORD-849201?",
   "What size should I choose if I wear Size 36?",
   "Show me best-selling festive anarkalis",
-  "How do I request an exchange for my order?",
+  // TEMP-DISABLED(exchange-return-refund): exchange/return not offered for now
+  // "How do I request an exchange for my order?",
 ];

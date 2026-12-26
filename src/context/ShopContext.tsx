@@ -1716,8 +1716,13 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         estimatedDelivery: targetOrder.tracking?.estimatedDelivery || '14 Sep 2026',
         courier: targetOrder.tracking?.courier || 'Delhivery Express',
       };
+    /* TEMP-DISABLED(exchange-return-refund): AI reply promised exchanges/returns
     } else if (lower.includes('return') || lower.includes('exchange') || lower.includes('policy')) {
       replyText = "We offer a seamless 7-day size exchange service across India (no returns). You can submit an exchange request directly from your Account Orders page or WhatsApp our concierge.";
+    END TEMP-DISABLED(exchange-return-refund) */
+    } else if (lower.includes('return') || lower.includes('exchange') || lower.includes('policy')) {
+      // TEMP-REPLACEMENT(exchange-return-refund): removed the exchange/return promise
+      replyText = "For questions about an order, please WhatsApp our concierge team and we'll be glad to help.";
     } else {
       replyText = "Here are a few of our most beloved best-sellers from the current season atelier edit:";
       suggested = products.slice(0, 3);

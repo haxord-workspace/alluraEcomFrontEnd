@@ -836,24 +836,25 @@ export const ShopPage: React.FC = () => {
                 </div>
               )}
 
-              {/* End of products indicator */}
-              {!hasMore && !isLoadingMore && productsList.length > 0 && (
-                <div className="pt-5 pb-2 mt-4 text-center sm:py-12 sm:mt-8 sm:border-t sm:border-allura-border/40">
-                  <span className="text-[11px] font-sans font-bold tracking-[0.22em] uppercase text-allura-muted block">
-                    ✦ You've reached the end of the collection ✦
-                  </span>
-                  <span className="text-[10px] text-allura-muted/80 font-sans mt-1 block">
-                    Showing all {displayProducts.length} pieces
-                  </span>
-                </div>
-              )}
-
               {/* Sentinel trigger element for IntersectionObserver */}
               <div ref={sentinelRef} className="h-4 w-full pointer-events-none" aria-hidden="true" />
             </>
           )}
         </div>
       </div>
+
+      {/* End of products indicator — full-width row below the sidebar + grid, centred
+          on the whole page container (not just the product-grid column). */}
+      {!hasMore && !isLoadingMore && productsList.length > 0 && (
+        <div className="flex flex-col items-center text-center py-10 sm:border-t sm:border-allura-border/40">
+          <span className="text-[11px] font-sans font-bold tracking-[0.22em] uppercase text-allura-muted block">
+            ✦ You've reached the end of the collection ✦
+          </span>
+          <span className="text-[10px] text-allura-muted/80 font-sans mt-1 block">
+            Showing all {displayProducts.length} pieces
+          </span>
+        </div>
+      )}
 
       {/* Mobile Filter BottomSheet */}
       <BottomSheet

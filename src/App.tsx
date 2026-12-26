@@ -51,7 +51,8 @@ import { AccountAddressesPage } from './pages/customer/AccountAddressesPage';
 import { AccountOrdersPage } from './pages/customer/AccountOrdersPage';
 import { OrderDetailPage } from './pages/customer/OrderDetailPage';
 import { OrderTrackingPage } from './pages/customer/OrderTrackingPage';
-import { OrderReturnPage } from './pages/customer/OrderReturnPage';
+// TEMP-DISABLED(exchange-return-refund): exchange/return not offered for now
+// import { OrderReturnPage } from './pages/customer/OrderReturnPage';
 import { NotificationsPage } from './pages/customer/NotificationsPage';
 import { OffersPage } from './pages/customer/OffersPage';
 import { FaqPage } from './pages/customer/FaqPage';
@@ -288,7 +289,9 @@ export const AppContent: React.FC = () => {
           <Route path="/orders/:orderId/track" element={<ProtectedRoute><OrderTrackingPage /></ProtectedRoute>} />
           <Route path="/orders/:id/track" element={<ProtectedRoute><OrderTrackingPage /></ProtectedRoute>} />
           <Route path="/orders/:orderId/tracking" element={<ProtectedRoute><OrderTrackingPage /></ProtectedRoute>} />
+          {/* TEMP-DISABLED(exchange-return-refund): exchange/return not offered for now
           <Route path="/account/orders/:orderId/return" element={<ProtectedRoute><OrderReturnPage /></ProtectedRoute>} />
+          END TEMP-DISABLED(exchange-return-refund) */}
           <Route path="/account/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
           {renderMyReviewsRoute()}
           <Route path="/offers" element={<OffersPage />} />
@@ -308,7 +311,10 @@ export const AppContent: React.FC = () => {
           <Route path="/privacy-policy" element={<Navigate to="/pages/privacy-policy" replace />} />
           <Route path="/terms-and-conditions" element={<Navigate to="/pages/terms-and-conditions" replace />} />
           <Route path="/terms-conditions" element={<Navigate to="/pages/terms-and-conditions" replace />} />
+          {/* TEMP-DISABLED(exchange-return-refund): legacy URL used to point at the exchange/return
+              policy page; now falls through to the catch-all (acts like the other disabled routes).
           <Route path="/return-refund-policy" element={<Navigate to="/pages/exchange-returns" replace />} />
+          END TEMP-DISABLED(exchange-return-refund) */}
 
           {/* Fallback */}
           <Route path="*" element={<HomePage />} />

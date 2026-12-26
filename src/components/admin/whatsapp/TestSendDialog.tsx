@@ -91,7 +91,8 @@ export const TestSendDialog: React.FC<TestSendDialogProps> = ({ open, onClose, c
     });
   };
 
-  const errorFor = (err: any): string => whatsappCampaignDisplayMessage(err, 'Could not send.');
+  const errorFor = (err: any): string =>
+    whatsappCampaignDisplayMessage(err, "Couldn't send the test message. Please check the number and try again.");
 
   const handleSend = async () => {
     const phones = Array.from(selected);
@@ -145,7 +146,7 @@ export const TestSendDialog: React.FC<TestSendDialogProps> = ({ open, onClose, c
             style={{ fontSize: 16 }}
             className="w-full min-h-[44px] p-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-stone-800"
           />
-          <p className="text-[10px] text-allura-muted mt-1">Left empty, the backend uses "there".</p>
+          <p className="text-[10px] text-allura-muted mt-1">Left empty, we&apos;ll use &ldquo;there&rdquo;.</p>
         </div>
 
         <div>

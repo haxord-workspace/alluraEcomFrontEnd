@@ -5,7 +5,7 @@ import {
   MapPin,
   CreditCard,
   FileText,
-  RotateCcw,
+  // RotateCcw, // TEMP-DISABLED(exchange-return-refund): only used by the disabled Exchange Request button
   MessageCircle,
   CheckCircle,
   Clock,
@@ -27,7 +27,8 @@ import { useCustomerOrder } from '../../hooks/useCustomerOrder';
 import { useOrderPayment, orderNeedsPayment } from '../../hooks/useOrderPayment';
 import { OrderItemReviewAction } from '../../components/reviews/OrderItemReviewAction';
 import { shouldShowOrderTracking } from '../../utils/reviewEligibility';
-import { useExchangeEligibility } from '../../hooks/useExchangeEligibility';
+// TEMP-DISABLED(exchange-return-refund): only used by the disabled exchange eligibility message/button
+// import { useExchangeEligibility } from '../../hooks/useExchangeEligibility';
 import {
   getUserFacingCancelReason,
   formatUserFacingStatus,
@@ -49,8 +50,9 @@ export const OrderDetailPage: React.FC = () => {
   const { formatPrice, formatExactPrice, invoiceOrder, setInvoiceOrder, cancelCustomerOrder, customer, loadOrder, showToast } = useShop();
   const { order, isLoading: isLoadingOrder } = useCustomerOrder(orderId);
   const { payForOrder, isPaying } = useOrderPayment();
-  // Must run on every render (even while order is still loading) to satisfy the Rules of Hooks
-  const exchangeEligibility = useExchangeEligibility(order);
+  // TEMP-DISABLED(exchange-return-refund): exchange/return not offered for now
+  // const exchangeEligibility = useExchangeEligibility(order);
+  // END TEMP-DISABLED(exchange-return-refund)
 
   // Online orders whose payment hasn't gone through yet (closed popup, failed attempt)
   const needsPayment = !!order && orderNeedsPayment(order);
@@ -249,14 +251,13 @@ export const OrderDetailPage: React.FC = () => {
             </button>
           )} */}
 
-            {/* Eligible orders get a per-product button in the items list below. When the order is
-                Delivered but the window has closed (or the delivery date is unknown), show the expiry
-                message instead of a disabled button. */}
+            {/* TEMP-DISABLED(exchange-return-refund): exchange/return not offered for now
             {exchangeEligibility && !exchangeEligibility.eligible && order.orderStatus === 'Delivered' && (
                 <p className="max-w-xs text-[11px] font-sans text-allura-muted">
                   {exchangeEligibility.reason}
                 </p>
             )}
+            END TEMP-DISABLED(exchange-return-refund) */}
           </div>
         </div>
 
@@ -337,6 +338,7 @@ export const OrderDetailPage: React.FC = () => {
                         {formatPrice(item.unitPrice * item.quantity)}
                       </p>
                       <OrderItemReviewAction order={order} item={item} />
+                      {/* TEMP-DISABLED(exchange-return-refund): exchange/return not offered for now
                       {exchangeEligibility?.eligible && (
                         <Link
                           to={`/account/orders/${order.id}/return?item=${idx}`}
@@ -346,6 +348,7 @@ export const OrderDetailPage: React.FC = () => {
                           <span>Exchange Request</span>
                         </Link>
                       )}
+                      END TEMP-DISABLED(exchange-return-refund) */}
                     </div>
                   </div>
                 ))}

@@ -14,7 +14,8 @@ export const INVOICE_THANK_YOU = 'Thank you for shopping with us.';
 
 export const INVOICE_TERMS: readonly string[] = [
   'All items are quality certified by Allura Boutique.',
-  'Size exchanges are accepted within 7 days of delivery with original tags intact. No returns.',
+  // TEMP-DISABLED(exchange-return-refund): original term promised exchanges
+  // 'Size exchanges are accepted within 7 days of delivery with original tags intact. No returns.',
   'This is a computer-generated invoice and requires no physical signature.',
 ];
 

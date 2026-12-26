@@ -3,6 +3,7 @@ import { Loader2, RefreshCw, Copy, Check, ChevronDown, ChevronUp } from 'lucide-
 import { useAdmin } from '../../../context/AdminContext';
 import { readLocal, writeLocal } from '../../../utils/whatsappLocalStore';
 import {
+  previewWhatsAppAudience,
   previewWhatsAppAudienceWithDebug,
   whatsappCampaignErrorMessage,
   type WhatsAppAudiencePreviewDebug,
@@ -52,8 +53,8 @@ export const AudienceSelector: React.FC<AudienceSelectorProps> = ({
   sentInLast24Hours,
   onPreviewChange,
 }) => {
-  const { currentAdmin, realRole, role } = useAdmin();
-  const isSuperAdmin = realRole === 'SUPER_ADMIN' || role === 'SUPER_ADMIN';
+  const { currentAdmin } = useAdmin();
+  const isDebugEnabled = import.meta.env.VITE_WHATSAPP_DEBUG === 'true';
   const adminId = currentAdmin?.id || '';
   const [preview, setPreview] = useState<WhatsAppAudiencePreview | null>(null);
   const [debugInfo, setDebugInfo] = useState<WhatsAppAudiencePreviewDebug | null>(null);
@@ -71,16 +72,23 @@ export const AudienceSelector: React.FC<AudienceSelectorProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      const result = await previewWhatsAppAudienceWithDebug(audience);
-      if (requestId !== requestIdRef.current) return; // a newer request already landed
-      setPreview(result.preview);
-      setDebugInfo(result);
-      onPreviewChange?.(result.preview);
+      if (isDebugEnabled) {
+        const result = await previewWhatsAppAudienceWithDebug(audience);
+        if (requestId !== requestIdRef.current) return; // a newer request already landed
+        setPreview(result.preview);
+        setDebugInfo(result);
+        onPreviewChange?.(result.preview);
+      } else {
+        const result = await previewWhatsAppAudience(audience);
+        if (requestId !== requestIdRef.current) return;
+        setPreview(result);
+        onPreviewChange?.(result);
+      }
     } catch (err: any) {
       if (requestId !== requestIdRef.current) return;
-      setError(whatsappCampaignErrorMessage(err, 'Could not estimate audience size'));
+      setError(whatsappCampaignErrorMessage(err, 'Could not check how many customers match.'));
       setPreview(null);
-      setDebugInfo(null);
+      if (isDebugEnabled) setDebugInfo(null);
       onPreviewChange?.(null);
     } finally {
       if (requestId === requestIdRef.current) setIsLoading(false);
@@ -257,7 +265,7 @@ export const AudienceSelector: React.FC<AudienceSelectorProps> = ({
           />
         </div>
 
-        {isSuperAdmin && debugInfo && (
+        {isDebugEnabled && debugInfo && (
           <div className="pt-2 border-t border-stone-200">
             <button
               type="button"
